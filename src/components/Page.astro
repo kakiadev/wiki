@@ -113,7 +113,7 @@ const editSuffix = view.kind === 'edit' && !view.errors.length && view.section ?
     {view.kind === 'article' && <link rel="edit" title="Edit this page" href={title!.url({ action: 'edit' })} />}
     <link rel="search" href={specialPage('Search').url()} />
   </head>
-  <body class:list={['skin-astrowiki', `action-${view.action}`, title && `ns-${title.ns}`]}>
+  <body class:list={['skin-kakia-wiki', `action-${view.action}`, title && `ns-${title.ns}`]}>
     <a class="skip-link" href="#content">Jump to content</a>
     <div class="page">
       <header class="header">
@@ -262,7 +262,7 @@ const editSuffix = view.kind === 'edit' && !view.errors.length && view.section ?
         <p class="footer-links">
           <a href={specialPage('Version').url()}>About this software</a>{' · '}
           <a href={specialPage('SpecialPages').url()}>Special pages</a>{' · '}
-          Powered by AstroWiki on Cloudflare Workers
+          Powered by Kakia Wiki on Cloudflare Workers
         </p>
       </footer>
     </div>

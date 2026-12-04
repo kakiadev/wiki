@@ -760,7 +760,7 @@ const VARIABLES: Record<string, (p: Preprocessor) => string> = {
   SERVER: (p) => p.opts.server ?? '',
   SERVERNAME: (p) => (p.opts.server ? new URL(p.opts.server).host : ''),
   SCRIPTPATH: () => '/w',
-  CURRENTVERSION: () => 'AstroWiki',
+  CURRENTVERSION: () => 'Kakia Wiki',
   CONTENTLANGUAGE: () => 'en',
   CONTENTLANG: () => 'en',
   '!': () => '|',

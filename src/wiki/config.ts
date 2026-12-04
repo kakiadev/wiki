@@ -1,5 +1,5 @@
 /**
- * Site configuration — the AstroWiki equivalent of LocalSettings.php.
+ * Site configuration — the Kakia Wiki equivalent of LocalSettings.php.
  */
 
 export type Right =
@@ -29,9 +29,9 @@ export type Right =
 
 export const config = {
   /** $wgSitename */
-  siteName: 'AstroWiki',
+  siteName: 'Kakia Wiki',
   /** Name of the project namespace (ns 4). MediaWiki uses $wgSitename by default. */
-  metaNamespace: 'AstroWiki',
+  metaNamespace: 'Kakia Wiki',
   /** $wgMainPageTitle */
   mainPage: 'Main Page',
   /** $wgCapitalLinks: uppercase the first letter of titles. */

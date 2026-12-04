@@ -202,7 +202,7 @@ describe('parser functions', () => {
     expect(await r('{{padleft:7|3|0}} {{padright:ab|4|-}}')).toBe('007 ab--');
     expect(await r('{{formatnum:1234567.5}}')).toBe('1,234,567.5');
     expect(await r('{{plural:1|item|items}} {{plural:3|item|items}}')).toBe('item items');
-    expect(await r('{{ns:10}} {{ns:project}}')).toBe('Template AstroWiki');
+    expect(await r('{{ns:10}} {{ns:project}}')).toBe('Template Kakia Wiki');
     expect(await r('{{localurl:Foo bar|action=edit}}')).toBe('/w/index.php?title=Foo_bar&amp;action=edit');
     expect(await r('{{fullurl:Foo}}')).toContain('href="https://wiki.test/wiki/Foo"');
     expect(await r('{{#titleparts: A/B/C | 1 | 2 }}')).toBe('B');
@@ -210,7 +210,7 @@ describe('parser functions', () => {
   });
 
   it('variables', async () => {
-    expect(await r('{{PAGENAME}}|{{FULLPAGENAME}}|{{NAMESPACE}}|{{SITENAME}}')).toBe('Test page|Test page||AstroWiki');
+    expect(await r('{{PAGENAME}}|{{FULLPAGENAME}}|{{NAMESPACE}}|{{SITENAME}}')).toBe('Test page|Test page||Kakia Wiki');
     expect(await r('{{PAGENAME:Talk:Foo/bar}} {{SUBPAGENAME:Help:A/B}}')).toBe('Foo/bar B');
     expect(await r('{{CURRENTYEAR}}-{{CURRENTMONTH}}-{{CURRENTDAY2}}')).toBe('2026-03-04');
     expect(await r('a{{!}}b')).toBe('a|b');

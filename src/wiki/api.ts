@@ -25,7 +25,7 @@ import { isWatched } from './watchlist';
 import { getRedirectTarget } from './parser';
 
 /** The MediaWiki version whose API this imitates; tools read it from siteinfo's "generator". */
-const API_COMPAT = 'MediaWiki 1.43.0-astrowiki';
+const API_COMPAT = 'MediaWiki 1.43.0-kakiawiki';
 
 class ApiError extends Error {
   constructor(
@@ -468,7 +468,7 @@ async function metaSiteinfo(api: Api, out: Json): Promise<void> {
       articlepath: '/wiki/$1',
       scriptpath: '/w',
       script: '/w/index.php',
-      wikiid: 'astrowiki',
+      wikiid: 'kakiawiki',
       timezone: 'UTC',
       timeoffset: 0,
       writeapi: api.t(),
@@ -900,7 +900,7 @@ export async function handleApi(context: APIContext): Promise<Response> {
     const docref = `See ${ctx.url.origin}/w/api.php for API usage.`;
     body = { error: { code: err.code, info: err.info, ...err.extra, ...(v2 ? { docref } : { '*': docref }) } };
   }
-  body.servedby = 'astrowiki';
+  body.servedby = 'kakiawiki';
 
   const json = JSON.stringify(body, null, format === 'jsonfm' ? 2 : undefined);
   if (format === 'jsonfm') {

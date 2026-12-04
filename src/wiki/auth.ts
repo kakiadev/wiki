@@ -6,8 +6,8 @@ import { config } from './config';
 import type { DB, UserRow } from './db';
 import { nowIso } from './time';
 
-export const SESSION_COOKIE = 'astrowiki_session';
-export const CSRF_COOKIE = 'astrowiki_token';
+export const SESSION_COOKIE = 'kakia_wiki_session';
+export const CSRF_COOKIE = 'kakia_wiki_token';
 
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));

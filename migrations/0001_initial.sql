@@ -1,4 +1,4 @@
--- AstroWiki initial schema.
+-- Kakia Wiki initial schema.
 -- Table and column names follow MediaWiki's (https://www.mediawiki.org/wiki/Manual:Database_layout)
 -- where it makes sense, simplified for SQLite / Cloudflare D1.
 -- Timestamps are ISO-8601 UTC strings ("2026-12-03T08:21:00.000Z").
@@ -120,7 +120,7 @@ INSERT INTO actor (actor_id, actor_user, actor_name) VALUES (1, NULL, 'MediaWiki
 INSERT INTO page (page_id, page_namespace, page_title, page_is_redirect, page_is_new, page_latest, page_touched, page_len)
   VALUES (1, 0, 'Main_Page', 0, 1, 1, '2026-01-01T00:00:00.000Z', 0);
 INSERT INTO revision (rev_id, rev_page, rev_actor, rev_timestamp, rev_comment, rev_minor_edit, rev_len, rev_parent_id, rev_sha1, rev_content)
-  VALUES (1, 1, 1, '2026-01-01T00:00:00.000Z', '', 0, 0, 0, '', '<strong>AstroWiki has been installed.</strong>
+  VALUES (1, 1, 1, '2026-01-01T00:00:00.000Z', '', 0, 0, 0, '', '<strong>Kakia Wiki has been installed.</strong>
 
 This is a MediaWiki-style wiki running on [https://astro.build Astro] and Cloudflare Workers, with its data in D1.
 

@@ -827,7 +827,7 @@ const statistics: Handler = async (ctx) => {
 
 const version: Handler = async () => ({
   kind: 'message', heading: 'Version', title: specialPage('Version'), action: 'special',
-  html: `<p>This wiki runs <b>AstroWiki</b>, a MediaWiki-style wiki engine built on <a class="external" href="https://astro.build">Astro</a>, running on Cloudflare Workers with D1. It is not affiliated with MediaWiki or the Wikimedia Foundation.</p>
+  html: `<p>This wiki runs <b>Kakia Wiki</b>, a MediaWiki-style wiki engine built on <a class="external" href="https://astro.build">Astro</a>, running on Cloudflare Workers with D1. It is not affiliated with MediaWiki or the Wikimedia Foundation.</p>
 <table class="wikitable"><tr><th>Component</th><th>Notes</th></tr>
 <tr><td>Wikitext parser</td><td>Port of MediaWiki's legacy parser: formatting, links, lists, tables, headings, TOC, nowiki/pre, signatures.</td></tr>
 <tr><td>Preprocessor</td><td>Template transclusion with parameters, &lt;noinclude&gt;/&lt;includeonly&gt;/&lt;onlyinclude&gt;, subst, magic variables and the core ParserFunctions (#if, #ifeq, #switch, #expr, #time, …). No Lua modules, references or images yet.</td></tr>

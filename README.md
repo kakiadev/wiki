@@ -1,4 +1,4 @@
-# AstroWiki
+# Kakia Wiki
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/kakiadev/wiki)
 
@@ -9,6 +9,15 @@ It is not a port of MediaWiki's PHP code: PHP doesn't run on Workers. It reimple
 MediaWiki in TypeScript. That covers wikitext, URLs, page history, diffs, accounts and permissions,
 and the schema follows MediaWiki's naming (`page`, `revision`, `actor`, `user_groups`,
 `page_restrictions`, `logging`, …), so the wiki behaves the way MediaWiki users expect.
+
+![An article in Kakia Wiki, with infobox, table and the MediaWiki-style layout](docs/screenshots/article.png)
+
+| | |
+|---|---|
+| ![Source editor](docs/screenshots/editor.png) | ![Revision diff](docs/screenshots/diff.png) |
+| Editing wikitext | Comparing two revisions |
+| ![Page history](docs/screenshots/history.png) | ![Recent changes](docs/screenshots/recent-changes.png) |
+| Page history | Recent changes |
 
 ## Features
 
@@ -169,7 +178,7 @@ Pywikibot and mwclient can read and edit the wiki:
 
 Writes need a POST and the CSRF token from `meta=tokens`, so a client has to keep cookies. Edits
 go through the same code as the edit form, with the same permissions, spam checks and rate
-limits. siteinfo reports `MediaWiki 1.43.0-astrowiki` as the generator because clients check the
+limits. siteinfo reports `MediaWiki 1.43.0-kakiawiki` as the generator because clients check the
 MediaWiki version to choose which API features to use.
 
 **Special pages**
@@ -219,8 +228,8 @@ builds on every push. The button only works while this repository is public.
 
 ```bash
 npx wrangler login
-npx wrangler d1 create astrowiki          # add the printed database_id to the DB entry in wrangler.jsonc
-npx wrangler r2 bucket create astrowiki-files
+npx wrangler d1 create kakia-wiki          # add the printed database_id to the DB entry in wrangler.jsonc
+npx wrangler r2 bucket create kakia-wiki-files
 npm run build
 npm run deploy                            # applies migrations, then deploys
 ```
@@ -369,4 +378,4 @@ src/styles/               codex.css (tokens + component CSS) and skin.css
 
 GPL-2.0-or-later, the same license as MediaWiki. Parts of the parser are ports of algorithms
 from MediaWiki's `Parser.php`, `Preprocessor_Hash.php`, `Sanitizer.php` and the ParserFunctions
-extension. AstroWiki is not affiliated with MediaWiki or the Wikimedia Foundation.
+extension. Kakia Wiki is not affiliated with MediaWiki or the Wikimedia Foundation.
