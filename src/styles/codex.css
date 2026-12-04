@@ -1,0 +1,18 @@
+/*
+ * Codex, the Wikimedia design system (https://doc.wikimedia.org/codex/latest/).
+ * Design tokens as CSS custom properties, with the dark-mode token set when the visitor's
+ * system prefers dark, plus the stylesheets of the CSS-only components the skin uses.
+ */
+@import '@wikimedia/codex-design-tokens/theme-wikimedia-ui.css';
+@import '@wikimedia/codex-design-tokens/theme-wikimedia-ui-mode-dark.css' screen and (prefers-color-scheme: dark);
+
+@import '@wikimedia/codex/dist/modules/CdxButton.css';
+@import '@wikimedia/codex/dist/modules/CdxCheckbox.css';
+@import '@wikimedia/codex/dist/modules/CdxRadio.css';
+@import '@wikimedia/codex/dist/modules/CdxTextInput.css';
+@import '@wikimedia/codex/dist/modules/CdxTextArea.css';
+@import '@wikimedia/codex/dist/modules/CdxSearchInput.css';
+@import '@wikimedia/codex/dist/modules/CdxSelect.css';
+@import '@wikimedia/codex/dist/modules/CdxLabel.css';
+@import '@wikimedia/codex/dist/modules/CdxField.css';
+@import '@wikimedia/codex/dist/modules/CdxMessage.css';

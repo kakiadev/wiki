@@ -1,0 +1,28 @@
+---
+/** Codex Field + Label wrapper (CSS-only). */
+interface Props {
+  label?: string;
+  for?: string;
+  help?: string;
+  /** Render the label as a fieldset legend (for groups of checkboxes or radios). */
+  group?: boolean;
+}
+const { label, for: htmlFor, help, group } = Astro.props;
+---
+{group ? (
+  <fieldset class="cdx-field cdx-field--is-fieldset">
+    {label && <legend class="cdx-label"><span class="cdx-label__label"><span class="cdx-label__label__text">{label}</span></span></legend>}
+    <div class="cdx-field__control"><slot /></div>
+    {help && <div class="cdx-field__help-text">{help}</div>}
+  </fieldset>
+) : (
+  <div class="cdx-field">
+    {label && (
+      <div class="cdx-label">
+        <label class="cdx-label__label" for={htmlFor}><span class="cdx-label__label__text">{label}</span></label>
+      </div>
+    )}
+    <div class="cdx-field__control"><slot /></div>
+    {help && <div class="cdx-field__help-text">{help}</div>}
+  </div>
+)}

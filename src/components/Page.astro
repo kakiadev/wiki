@@ -1,0 +1,270 @@
+---
+/**
+ * The skin: a lightweight take on MediaWiki's Vector layout.
+ */
+import '../styles/codex.css';
+import '../styles/skin.css';
+import type { Ctx } from '../wiki/context';
+import type { View } from '../wiki/views';
+import { config } from '../wiki/config';
+import { NS, Title } from '../wiki/title';
+import { can } from '../wiki/user';
+import { specialPage, userPage, userTalkPage } from '../wiki/format';
+import { formatDate } from '../wiki/time';
+import { isWatched } from '../wiki/watchlist';
+import { fileStore } from '../wiki/files';
+import Article from './views/Article.astro';
+import Missing from './views/Missing.astro';
+import Edit from './views/Edit.astro';
+import History from './views/History.astro';
+import Diff from './views/Diff.astro';
+import Protect from './views/Protect.astro';
+import ChangeList from './views/ChangeList.astro';
+import List from './views/List.astro';
+import FormPage from './views/FormPage.astro';
+import Message from './views/Message.astro';
+
+interface Props {
+  view: View;
+  ctx: Ctx;
+}
+const { view, ctx } = Astro.props;
+const user = ctx.user;
+const watched = view.title && !view.title.isSpecial && view.title.canExist && !user.isAnon ? await isWatched(ctx.db, user.id, view.title) : null;
+const title = view.title;
+const mainPage = Title.newFromText(config.mainPage)!;
+
+// Document title, like MediaWiki's "Editing Foo - Site".
+const headingText = `${view.headingPrefix ?? ''}${view.heading}`;
+let docTitle = headingText;
+if (view.kind === 'edit') {
+  docTitle = view.errors.length ? `View source for ${view.heading}` : `${view.isNew ? 'Creating' : 'Editing'} ${view.heading}`;
+}
+docTitle = `${docTitle} - ${config.siteName}`;
+
+// Tabs.
+type Tab = { label: string; href: string; selected?: boolean; isNew?: boolean; id: string };
+const nsTabs: Tab[] = [];
+const viewTabs: Tab[] = [];
+if (title && !title.isSpecial) {
+  const subject = title.subjectPage();
+  const talk = title.talkPage();
+  const subjectLabel: Record<number, string> = {
+    [NS.USER]: 'User page', [NS.PROJECT]: 'Project page', [NS.FILE]: 'File', [NS.MEDIAWIKI]: 'Message',
+    [NS.TEMPLATE]: 'Template', [NS.HELP]: 'Help page', [NS.CATEGORY]: 'Category',
+  };
+  const subjectExists = title.isTalk ? true : view.pageExists ?? true;
+  const talkExists = view.talkExists ?? false;
+  nsTabs.push({
+    id: 'ca-nstab',
+    label: subjectLabel[subject.ns] ?? 'Page',
+    href: subjectExists || !title.isTalk ? subject.url() : subject.url({ action: 'edit', redlink: 1 }),
+    selected: !title.isTalk,
+    isNew: !title.isTalk ? view.pageExists === false : false,
+  });
+  nsTabs.push({
+    id: 'ca-talk',
+    label: 'Discussion',
+    href: talkExists || title.isTalk ? talk.url() : talk.url({ action: 'edit', redlink: 1 }),
+    selected: title.isTalk,
+    isNew: title.isTalk ? view.pageExists === false : !talkExists,
+  });
+  const exists = view.pageExists !== false;
+  viewTabs.push({ id: 'ca-view', label: 'Read', href: title.url(), selected: view.action === 'view' });
+  const editLabel = !exists ? 'Create' : view.kind === 'edit' && view.errors.length ? 'View source' : 'Edit';
+  viewTabs.push({ id: 'ca-edit', label: editLabel, href: title.url({ action: 'edit' }), selected: view.action === 'edit' && !(view.kind === 'edit' && view.section === 'new') });
+  if (title.isTalk && exists) {
+    viewTabs.push({ id: 'ca-addsection', label: 'Add topic', href: title.url({ action: 'edit', section: 'new' }), selected: view.kind === 'edit' && view.section === 'new' });
+  }
+  if (exists) viewTabs.push({ id: 'ca-history', label: 'View history', href: title.url({ action: 'history' }), selected: view.action === 'history' });
+  if (exists && can(user, 'delete')) viewTabs.push({ id: 'ca-delete', label: 'Delete', href: title.url({ action: 'delete' }), selected: view.action === 'delete' });
+  if (exists && can(user, 'move')) viewTabs.push({ id: 'ca-move', label: 'Move', href: specialPage('MovePage', title.prefixedText).url() });
+  if (can(user, 'protect')) {
+    viewTabs.push({ id: 'ca-protect', label: view.kind === 'article' && view.protectedLevel ? 'Change protection' : 'Protect', href: title.url({ action: 'protect' }), selected: view.action === 'protect' });
+  }
+}
+
+const returnto = title && !(title.isSpecial && /^(UserLogin|UserLogout|CreateAccount)/i.test(title.dbKey)) ? title.prefixedDbKey : undefined;
+const loginHref = specialPage('UserLogin').url(returnto ? { returnto } : undefined);
+const createHref = specialPage('CreateAccount').url(returnto ? { returnto } : undefined);
+
+const sidebar = config.sidebar.map(([label, target]) => {
+  const t = /^https?:/.test(target) ? null : Title.newFromText(target);
+  return { label, href: t ? t.url() : target };
+});
+if (fileStore() && can(user, 'upload')) sidebar.push({ label: 'Upload file', href: specialPage('Upload').url() });
+const lastEdited = view.kind === 'article' && view.revision.isLatest ? view.revision.timestamp : null;
+const editHeading =
+  view.kind === 'edit'
+    ? view.errors.length
+      ? 'View source for '
+      : view.headingPrefix ?? (view.isNew ? 'Creating ' : 'Editing ')
+    : view.headingPrefix ?? '';
+const editSuffix = view.kind === 'edit' && !view.errors.length && view.section ? (view.section === 'new' ? ' (new section)' : ` (section)`) : '';
+---
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{docTitle}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {view.noindex && <meta name="robots" content="noindex,nofollow" />}
+    {view.kind === 'article' && <link rel="edit" title="Edit this page" href={title!.url({ action: 'edit' })} />}
+    <link rel="search" href={specialPage('Search').url()} />
+  </head>
+  <body class:list={['skin-astrowiki', `action-${view.action}`, title && `ns-${title.ns}`]}>
+    <a class="skip-link" href="#content">Jump to content</a>
+    <div class="page">
+      <header class="header">
+        <details class="main-menu">
+          <summary aria-label="Main menu"><span class="hamburger" aria-hidden="true"></span></summary>
+          <nav aria-label="Navigation">
+            <ul>{sidebar.map((s) => <li><a href={s.href}>{s.label}</a></li>)}</ul>
+          </nav>
+        </details>
+        <a class="logo" href={mainPage.url()} title="Visit the main page">
+          <img src="/favicon.svg" alt="" width="40" height="40" />
+          <span class="wordmark">{config.siteName}</span>
+        </a>
+        <form class="search cdx-search-input cdx-search-input--has-end-button" action={specialPage('Search').url()} method="get" role="search">
+          <div class="cdx-search-input__input-wrapper">
+            <div class="cdx-text-input cdx-text-input--has-start-icon">
+              <input class="cdx-text-input__input" type="search" name="search" placeholder={`Search ${config.siteName}`} aria-label={`Search ${config.siteName}`} accesskey="f" />
+              <span class="cdx-text-input__icon cdx-text-input__start-icon"></span>
+            </div>
+          </div>
+          <button type="submit" class="cdx-button cdx-search-input__end-button">Search</button>
+        </form>
+        <nav class="personal" aria-label="Personal tools">
+          <ul>
+            {user.isAnon ? (
+              <>
+                <li><a href={createHref}>Create account</a></li>
+                <li><a href={loginHref}>Log in</a></li>
+              </>
+            ) : (
+              <>
+                <li><a href={userPage(user.name).url()} class="pt-userpage">{user.name}</a></li>
+                <li><a href={userTalkPage(user.name).url()}>Talk</a></li>
+                <li><a href={specialPage('Watchlist').url()} id="pt-watchlist">Watchlist</a></li>
+                <li><a href={specialPage('Contributions', user.name).url()}>Contributions</a></li>
+                <li><a href={specialPage('Preferences').url()} id="pt-preferences">Preferences</a></li>
+                <li>
+                  <form method="post" action={specialPage('UserLogout').url(returnto ? { returnto } : undefined)} class="logout-form">
+                    <input type="hidden" name="wpEditToken" value={ctx.csrfToken} />
+                    <button type="submit" class="link-button">Log out</button>
+                  </form>
+                </li>
+              </>
+            )}
+          </ul>
+        </nav>
+      </header>
+
+      <div class="columns">
+        <aside class="sidebar" aria-label="Site navigation">
+          <nav>
+            <h3>Navigation</h3>
+            <ul>{sidebar.map((s) => <li><a href={s.href}>{s.label}</a></li>)}</ul>
+          </nav>
+          {title && !title.isSpecial && (
+            <nav>
+              <h3>Tools</h3>
+              <ul>
+                <li><a href={specialPage('WhatLinksHere', title.prefixedText).url()}>What links here</a></li>
+                <li><a href={specialPage('Log').url({ page: title.prefixedText })}>Page logs</a></li>
+                {view.pageExists !== false && <li><a href={title.url({ action: 'raw' })}>Raw wikitext</a></li>}
+                {view.kind === 'article' && <li><a href={title.url({ oldid: view.revision.id })}>Permanent link</a></li>}
+              </ul>
+            </nav>
+          )}
+          {title?.isSpecial === false && (title.ns === NS.USER || title.ns === NS.USER_TALK) && (
+            <nav>
+              <h3>User</h3>
+              <ul>
+                <li><a href={specialPage('Contributions', title.text.split('/')[0]).url()}>User contributions</a></li>
+                <li><a href={specialPage('Log').url({ user: title.text.split('/')[0] })}>User logs</a></li>
+                <li><a href={specialPage('UserRights', title.text.split('/')[0]).url()}>User groups</a></li>
+                {can(user, 'block') && <li><a href={specialPage('Block', title.text.split('/')[0]).url()}>Block user</a></li>}
+              </ul>
+            </nav>
+          )}
+        </aside>
+
+        <main id="content" class="content">
+          <div class="tabs">
+            <nav class="tabs-left" aria-label="Namespaces">
+              <ul>
+                {title?.isSpecial ? (
+                  <li class="selected"><a href={title.url()}>Special page</a></li>
+                ) : (
+                  nsTabs.map((t) => (
+                    <li id={t.id} class:list={[{ selected: t.selected, new: t.isNew }]}>
+                      <a href={t.href}>{t.label}</a>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </nav>
+            <nav class="tabs-right" aria-label="Views">
+              <ul>
+                {viewTabs.map((t) => (
+                  <li id={t.id} class:list={[{ selected: t.selected }]}>
+                    <a href={t.href}>{t.label}</a>
+                  </li>
+                ))}
+                {watched !== null && title && (
+                  <li id={watched ? 'ca-unwatch' : 'ca-watch'} class="watch-tab">
+                    <form method="post" action={title.url({ action: watched ? 'unwatch' : 'watch' })}>
+                      <input type="hidden" name="wpEditToken" value={ctx.csrfToken} />
+                      <button type="submit" class="link-button" title={watched ? 'Remove this page from your watchlist' : 'Add this page to your watchlist'}>
+                        {watched ? '★' : '☆'}<span class="watch-tab__label">{watched ? 'Unwatch' : 'Watch'}</span>
+                      </button>
+                    </form>
+                  </li>
+                )}
+              </ul>
+            </nav>
+          </div>
+
+          <div class="body">
+            {view.kind === 'article' && view.protectedLevel && (
+              <div class="indicator" title={view.protectedLevel === 'sysop' ? 'This page is fully protected' : 'This page is semi-protected'}>
+                {view.protectedLevel === 'sysop' ? '🔒' : '🔐'}
+              </div>
+            )}
+            <h1 id="firstHeading" class="firstHeading">
+              {editHeading && <span class="heading-prefix">{editHeading}</span>}
+              <span class="mw-page-title-main">{view.heading}</span>
+              {editSuffix && <span class="heading-suffix">{editSuffix}</span>}
+            </h1>
+            <div id="bodyContent">
+              {view.kind === 'article' && view.revision.isLatest && <div id="siteSub">From {config.siteName}</div>}
+              {view.subtitle && <div id="contentSub" set:html={view.subtitle} />}
+              {view.kind === 'article' && <Article view={view} />}
+              {view.kind === 'missing' && <Missing view={view} />}
+              {view.kind === 'edit' && <Edit view={view} ctx={ctx} />}
+              {view.kind === 'history' && <History view={view} />}
+              {view.kind === 'diff' && <Diff view={view} />}
+              {view.kind === 'protect' && <Protect view={view} ctx={ctx} />}
+              {view.kind === 'changes' && <ChangeList view={view} ctx={ctx} />}
+              {view.kind === 'list' && <List view={view} ctx={ctx} />}
+              {view.kind === 'form' && <FormPage view={view} ctx={ctx} />}
+              {view.kind === 'message' && <Message view={view} />}
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <footer class="footer">
+        {lastEdited && <p id="footer-info-lastmod">This page was last edited on {formatDate(lastEdited)}, at {lastEdited.slice(11, 16)} (UTC).</p>}
+        <p class="footer-links">
+          <a href={specialPage('Version').url()}>About this software</a>{' · '}
+          <a href={specialPage('SpecialPages').url()}>Special pages</a>{' · '}
+          Powered by AstroWiki on Cloudflare Workers
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>

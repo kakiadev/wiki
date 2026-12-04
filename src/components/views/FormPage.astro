@@ -1,0 +1,17 @@
+---
+import type { FormView } from '../../wiki/views';
+import type { Ctx } from '../../wiki/context';
+import Form from '../Form.astro';
+import Message from '../cdx/Message.astro';
+interface Props { view: FormView; ctx: Ctx }
+const { view, ctx } = Astro.props;
+---
+{view.success && <Message type="success">{view.success}</Message>}
+{view.errors.length > 0 && (
+  <Message type="error">
+    {view.errors.length === 1 ? view.errors[0] : <ul>{view.errors.map((e) => <li>{e}</li>)}</ul>}
+  </Message>
+)}
+{view.intro && <div class="intro" set:html={view.intro} />}
+{view.form && <Form form={view.form} csrfToken={ctx.csrfToken} />}
+{view.after && <div class="after" set:html={view.after} />}

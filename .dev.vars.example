@@ -1,0 +1,5 @@
+# Local settings for `npm run dev` / `astro preview`. Copy to .dev.vars (which git ignores).
+# "outbox" stores outgoing mail in the mail_outbox table instead of sending it; the e2e tests read
+# confirmation and password-reset links from there.
+MAIL_PROVIDER=outbox
+MAIL_FROM=wiki@example.org

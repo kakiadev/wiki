@@ -1,0 +1,37 @@
+---
+import type { DiffView } from '../../wiki/views';
+import type { RevisionRow } from '../../wiki/db';
+import DiffTable from './DiffTable.astro';
+import { formatComment, userToolLinks } from '../../wiki/format';
+import { escapeAttr, escapeHtml } from '../../wiki/html';
+import { formatTime } from '../../wiki/time';
+interface Props { view: DiffView }
+const { view } = Astro.props;
+const t = view.title!;
+
+function header(rev: RevisionRow | null, side: 'old' | 'new'): string {
+  if (!rev) return '<div>(No previous revision)</div>';
+  const latest = rev.rev_id === view.latestId;
+  const label = latest ? 'Latest revision' : 'Revision';
+  const href = latest ? t.url() : t.url({ oldid: rev.rev_id });
+  let html = `<div><strong><a href="${escapeAttr(href)}">${label} as of ${escapeHtml(formatTime(rev.rev_timestamp))}</a></strong> (<a href="${escapeAttr(
+    t.url({ action: 'edit', oldid: latest ? undefined : rev.rev_id }),
+  )}">${latest ? 'edit' : 'edit source'}</a>)</div>`;
+  html += `<div>${userToolLinks(rev.actor_name, !rev.actor_user)}</div>`;
+  html += `<div>${rev.rev_minor_edit ? '<abbr class="minoredit" title="This is a minor edit">m</abbr> ' : ''}${rev.rev_comment ? `<span class="comment">(${formatComment(rev.rev_comment, t)})</span>` : ''}</div>`;
+  if (side === 'old' && view.prevId) html += `<div><a href="${escapeAttr(t.url({ diff: 'prev', oldid: rev.rev_id }))}">← Previous edit</a></div>`;
+  if (side === 'new' && (view.undoHref || view.rollback)) {
+    html += `<div>${view.rollback ?? ''}${view.rollback && view.undoHref ? ' ' : ''}${view.undoHref ? `(<a href="${escapeAttr(view.undoHref)}">undo</a>)` : ''}</div>`;
+  }
+  if (side === 'new' && view.nextId) html += `<div><a href="${escapeAttr(t.url({ diff: 'next', oldid: rev.rev_id }))}">Next edit →</a></div>`;
+  return html;
+}
+---
+<DiffTable rows={view.rows} leftHeader={header(view.oldRev, 'old')} rightHeader={header(view.newRev, 'new')} />
+{view.renderedHtml !== null && (
+  <>
+    <hr class="diff-hr" />
+    <h2 class="diff-currentversion-title">{view.newRev.rev_id === view.latestId ? 'Latest revision' : 'Revision'} as of {formatTime(view.newRev.rev_timestamp)}</h2>
+    <div class="mw-parser-output" set:html={view.renderedHtml} />
+  </>
+)}

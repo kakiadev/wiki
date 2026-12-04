@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "astrowiki",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "astrowiki",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Uploaded files. Remove this to run the wiki without uploads.
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "astrowiki-files"
+    }
+  ]
+  // Thumbnails: uncomment to resize images with Cloudflare Images (see the README).
+  // Without it, pages show the original files scaled by the browser.
+  // ,"images": { "binding": "IMAGES" }
+  // Email (confirmation, password resets, watchlist notices) with Cloudflare Email Service:
+  // uncomment and use an address on a domain with Email Sending enabled (see the README).
+  // ,"vars": { "MAIL_PROVIDER": "cloudflare", "MAIL_FROM": "wiki@mail.example.org" }
+  // ,"send_email": [{ "name": "SEND_EMAIL", "allowed_sender_addresses": ["wiki@mail.example.org"] }]
+}

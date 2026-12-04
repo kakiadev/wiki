@@ -1,0 +1,18 @@
+---
+/** Codex Message (CSS-only): https://doc.wikimedia.org/codex/latest/components/demos/message.html */
+interface Props {
+  type?: 'notice' | 'warning' | 'error' | 'success';
+  /** Trusted HTML content; otherwise the slot is used. */
+  html?: string;
+  inline?: boolean;
+}
+const { type = 'notice', html, inline = false } = Astro.props;
+---
+<div
+  class:list={['cdx-message', inline ? 'cdx-message--inline' : 'cdx-message--block', `cdx-message--${type}`]}
+  role={type === 'error' ? 'alert' : undefined}
+  aria-live={type === 'error' ? undefined : 'polite'}
+>
+  <span class="cdx-message__icon"></span>
+  <div class="cdx-message__content">{html !== undefined ? <Fragment set:html={html} /> : <slot />}</div>
+</div>

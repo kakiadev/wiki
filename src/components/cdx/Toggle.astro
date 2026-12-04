@@ -1,0 +1,21 @@
+---
+/** Codex Checkbox / Radio (CSS-only). */
+interface Props {
+  type?: 'checkbox' | 'radio';
+  id: string;
+  name: string;
+  value: string;
+  label: string;
+  checked?: boolean;
+  disabled?: boolean;
+  inline?: boolean;
+}
+const { type = 'checkbox', id, name, value, label, checked, disabled, inline } = Astro.props;
+---
+<div class:list={[`cdx-${type}`, { [`cdx-${type}--inline`]: inline }]}>
+  <div class={`cdx-${type}__wrapper`}>
+    <input id={id} class={`cdx-${type}__input`} type={type} name={name} value={value} checked={checked} disabled={disabled} />
+    <span class={`cdx-${type}__icon`}></span>
+    <label class={`cdx-${type}__label`} for={id}>{label}</label>
+  </div>
+</div>

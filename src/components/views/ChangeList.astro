@@ -1,0 +1,137 @@
+---
+import type { ChangeListView } from '../../wiki/views';
+import type { ChangeRow } from '../../wiki/db';
+import type { Ctx } from '../../wiki/context';
+import { formatComment, formatSizeDiff, specialPage, userToolLinks, userTalkPage } from '../../wiki/format';
+import { escapeAttr, escapeHtml } from '../../wiki/html';
+import { formatDate, formatTime } from '../../wiki/time';
+import { NAMESPACE_NAMES, Title } from '../../wiki/title';
+import { can, describeBlock } from '../../wiki/user';
+import Message from '../cdx/Message.astro';
+interface Props { view: ChangeListView; ctx: Ctx }
+const { view, ctx } = Astro.props;
+const o = view.options;
+const base = view.mode === 'recent' ? specialPage('RecentChanges') : view.mode === 'watchlist' ? specialPage('Watchlist') : specialPage('Contributions', o.target);
+const unseen = (r: ChangeRow) => !!r.wl_notificationtimestamp && r.rev_timestamp >= r.wl_notificationtimestamp;
+const q = (over: Record<string, string | number | undefined>) => {
+  const params: Record<string, string | number> = { days: o.days, limit: o.limit };
+  if (o.hideMinor) params.hideminor = 1;
+  if (o.namespace !== null) params.namespace = o.namespace;
+  for (const [k, v] of Object.entries(over)) if (v === undefined) delete params[k]; else params[k] = v;
+  return base.url(params);
+};
+
+// Group by day.
+const groups: [string, ChangeRow[]][] = [];
+for (const r of view.rows) {
+  const day = formatDate(r.rev_timestamp);
+  const last = groups[groups.length - 1];
+  if (last && last[0] === day) last[1].push(r);
+  else groups.push([day, [r]]);
+}
+const nsOptions = Object.entries(NAMESPACE_NAMES).filter(([id]) => Number(id) >= 0);
+---
+{view.mode === 'contribs' && o.target && (
+  <div class="contributions-sub">
+    For <Fragment set:html={view.targetIsAnon ? `<a href="${escapeAttr(userTalkPage(o.target).url())}">${escapeHtml(o.target)}</a>` : userToolLinks(o.target, false)} />
+    {' '}(<a href={specialPage('Log', 'block').url({ page: `User:${o.target}` })}>block log</a> | <a href={specialPage('Log').url({ user: o.target })}>logs</a>
+    {can(ctx.user, 'block') && <> | <a href={specialPage('Block', o.target).url()}>block</a></>})
+  </div>
+)}
+{view.block && (
+  <Message type="warning">This {view.targetIsAnon ? 'IP address' : 'user'} is currently blocked. {describeBlock(view.block).replace(/^You have been blocked/, 'Blocked')}</Message>
+)}
+{view.mode === 'watchlist' && (
+  <div class="watchlist-header">
+    <p>
+      You have {view.watchCount} page{view.watchCount === 1 ? '' : 's'} on your watchlist (plus their talk pages).{' '}
+      <a href={specialPage('EditWatchlist').url()}>View and edit watchlist</a> | <a href={specialPage('EditWatchlist', 'raw').url()}>Edit raw watchlist</a>
+    </p>
+    {view.rows.some(unseen) && (
+      <form method="post" action={specialPage('Watchlist').url()}>
+        <input type="hidden" name="wpEditToken" value={ctx.csrfToken} />
+        <input type="hidden" name="markseen" value="1" />
+        Pages with unseen changes are shown in bold. <button type="submit" class="cdx-button">Mark all pages as seen</button>
+      </form>
+    )}
+  </div>
+)}
+{view.mode === 'contribs' && view.targetExists === false && <Message type="error">User account "{o.target}" is not registered.</Message>}
+
+<form method="get" action={base.url()} class="changes-options">
+  <fieldset>
+    <legend>Options</legend>
+    {view.mode !== 'contribs' && (
+      <div class="field">
+        Show last {[50, 100, 250, 500].map((n, i) => <>{i > 0 && ' | '}{n === o.limit ? <b>{n}</b> : <a href={q({ limit: n })}>{n}</a>}</>)} changes in last{' '}
+        {[1, 3, 7, 14, 30].map((d, i) => <>{i > 0 && ' | '}{d === o.days ? <b>{d}</b> : <a href={q({ days: d })}>{d}</a>}</>)} days.
+        {' '}<a href={q({ hideminor: o.hideMinor ? undefined : 1 })}>{o.hideMinor ? 'Show' : 'Hide'} minor edits</a>
+      </div>
+    )}
+    <div class="field changes-options__ns">
+      <label for="rc-ns">Namespace:</label>
+      <select id="rc-ns" name="namespace" class="cdx-select">
+        <option value="">all</option>
+        {nsOptions.map(([id, name]) => <option value={id} selected={o.namespace === Number(id)}>{name ? name.replace(/_/g, ' ') : '(Main)'}</option>)}
+      </select>
+      <input type="hidden" name="days" value={String(o.days)} />
+      <input type="hidden" name="limit" value={String(o.limit)} />
+      {o.hideMinor && <input type="hidden" name="hideminor" value="1" />}
+      <button type="submit" class="cdx-button">Go</button>
+    </div>
+  </fieldset>
+</form>
+
+{view.rows.length === 0 && <p class="empty">{view.mode !== 'contribs' ? 'No changes during the given period match these criteria.' : 'No changes were found matching these criteria.'}</p>}
+
+{view.mode !== 'contribs' ? (
+  groups.map(([day, rows]) => (
+    <>
+      <h4>{day}</h4>
+      <ul class="special changeslist">
+        {rows.map((r) => {
+          const t = Title.make(r.page_namespace, r.page_title);
+          const size = formatSizeDiff(r.rev_len, r.rev_parent_id ? r.parent_len : 0);
+          return (
+            <li class:list={[{ 'mw-changeslist-line-watched': view.mode === 'watchlist' && unseen(r) }]}>
+              (<>{r.rev_parent_id ? <a href={t.url({ diff: r.rev_id, oldid: r.rev_parent_id })}>diff</a> : 'diff'}</> | <a href={t.url({ action: 'history' })}>hist</a>)
+              <span class="mw-changeslist-separator">. .</span>
+              {!r.rev_parent_id && <abbr class="newpage" title="This edit created a new page">N</abbr>}
+              {r.rev_minor_edit ? <abbr class="minoredit" title="This is a minor edit">m</abbr> : null}
+              {' '}<a href={t.url()} class="mw-changeslist-title">{t.prefixedText}</a>; {formatTime(r.rev_timestamp).slice(0, 5)}
+              <span class="mw-changeslist-separator">. .</span>
+              <span class={size.cls}>({size.text})</span>
+              <span class="mw-changeslist-separator">. .</span>
+              <Fragment set:html={userToolLinks(r.actor_name, !r.actor_user)} />{' '}
+              {r.rev_comment && <span class="comment">(<Fragment set:html={formatComment(r.rev_comment, t)} />)</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  ))
+) : (
+  <ul class="special changeslist">
+    {view.rows.map((r) => {
+      const t = Title.make(r.page_namespace, r.page_title);
+      const size = formatSizeDiff(r.rev_len, r.rev_parent_id ? r.parent_len : 0);
+      const isCur = r.rev_id === r.page_latest;
+      return (
+        <li>
+          <a href={isCur ? t.url() : t.url({ oldid: r.rev_id })} class="mw-changeslist-date">{formatTime(r.rev_timestamp)}</a>
+          {' '}(<>{r.rev_parent_id ? <a href={t.url({ diff: r.rev_id, oldid: r.rev_parent_id })}>diff</a> : 'diff'}</> | <a href={t.url({ action: 'history' })}>hist</a>)
+          <span class="mw-changeslist-separator">. .</span>
+          <span class={size.cls}>({size.text})</span>
+          <span class="mw-changeslist-separator">. .</span>
+          {!r.rev_parent_id && <abbr class="newpage" title="This edit created a new page">N</abbr>}
+          {r.rev_minor_edit ? <abbr class="minoredit" title="This is a minor edit">m</abbr> : null}
+          {' '}<a href={t.url()}>{t.prefixedText}</a>
+          {r.rev_comment && <span class="comment">(<Fragment set:html={formatComment(r.rev_comment, t)} />)</span>}
+          {isCur && <span class="mw-uctop"> (current)</span>}
+          {view.rollback?.[r.rev_id] && <Fragment set:html={' ' + view.rollback[r.rev_id]} />}
+        </li>
+      );
+    })}
+  </ul>
+)}
+{view.nextOffset && <p class="pager"><a href={q({ offset: view.nextOffset })}>Older {o.limit} →</a></p>}

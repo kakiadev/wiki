@@ -1,0 +1,46 @@
+import { defineMiddleware } from 'astro:middleware';
+import { env } from 'cloudflare:workers';
+import { getCsrfToken, getSessionUser } from './wiki/auth';
+import { anonymousUser, loadUser } from './wiki/user';
+
+export const onRequest = defineMiddleware(async (context, next) => {
+  const { pathname } = context.url;
+  // Static assets don't need a user.
+  if (pathname.startsWith('/_astro/') || pathname === '/favicon.svg' || pathname === '/robots.txt') return next();
+
+  let ip = '127.0.0.1';
+  try {
+    ip = context.request.headers.get('cf-connecting-ip') ?? context.clientAddress ?? ip;
+  } catch {
+    /* clientAddress is unavailable in some dev setups */
+  }
+
+  const row = await getSessionUser(env.DB, context.cookies);
+  context.locals.user = row ? await loadUser(env.DB, row, ip) : anonymousUser(ip);
+  // Uploaded files are cacheable and never take form posts: don't set the CSRF cookie on them.
+  context.locals.csrfToken = pathname.startsWith('/images/') ? '' : getCsrfToken(context.cookies, context.url.protocol === 'https:');
+
+  let response = await next();
+  try {
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+  } catch {
+    // Some responses (e.g. fetched assets) have immutable headers; copy them.
+    response = new Response(response.body, response);
+  }
+  const headers = response.headers;
+  if (!headers.has('Cache-Control')) headers.set('Cache-Control', 'private, no-cache, must-revalidate');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Wiki content can never contain scripts (the sanitizer strips them); CSP is defence in depth.
+  // Only in production: the dev server injects inline scripts.
+  // Uploaded files set their own, stricter policy.
+  if (import.meta.env.PROD && !headers.has('Content-Security-Policy')) {
+    // Cloudflare Turnstile (CAPTCHA) loads a script and an iframe from challenges.cloudflare.com.
+    const turnstile = env.TURNSTILE_SITE_KEY ? ' https://challenges.cloudflare.com' : '';
+    headers.set(
+      'Content-Security-Policy',
+      `default-src 'self'; script-src 'self'${turnstile}; frame-src 'self'${turnstile}; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`,
+    );
+  }
+  return response;
+});

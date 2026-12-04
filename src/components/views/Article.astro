@@ -1,0 +1,20 @@
+---
+import type { ArticleView } from '../../wiki/views';
+interface Props { view: ArticleView }
+const { view } = Astro.props;
+---
+{view.hiddenCategory && <p class="mw-hiddencategory-notice"><i>This category is a hidden category. It is not shown on its member pages.</i></p>}
+{view.fileTop && <div class="mw-filepage-file" set:html={view.fileTop} />}
+<div class="mw-parser-output" set:html={view.html} />
+{view.fileBottom && <div class="mw-filepage-details" set:html={view.fileBottom} />}
+{view.categoryListing && <div class="mw-category-generated" set:html={view.categoryListing} />}
+{view.categories.length > 0 && (
+  <div id="catlinks" class="catlinks">
+    {view.categories.length === 1 ? 'Category' : 'Categories'}:
+    <ul>
+      {view.categories.map((c) => (
+        <li><a href={c.exists ? c.title.url() : c.title.url({ action: 'edit', redlink: 1 })} class:list={[{ new: !c.exists }]}>{c.title.text}</a></li>
+      ))}
+    </ul>
+  </div>
+)}

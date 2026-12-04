@@ -1,0 +1,112 @@
+---
+import type { EditView } from '../../wiki/views';
+import type { Ctx } from '../../wiki/context';
+import DiffTable from './DiffTable.astro';
+import Message from '../cdx/Message.astro';
+import Toggle from '../cdx/Toggle.astro';
+import { NS } from '../../wiki/title';
+interface Props { view: EditView; ctx: Ctx }
+const { view, ctx } = Astro.props;
+const t = view.title!;
+const readOnly = view.errors.length > 0;
+const isNewSection = view.section === 'new';
+---
+{view.notices.map((n) => <Message type={view.conflict ? 'error' : 'warning'} html={n} />)}
+{readOnly && (
+  <Message type="error">
+    <p>You do not have permission to edit this page, for the following {view.errors.length === 1 ? 'reason' : 'reasons'}:</p>
+    <ul>{view.errors.map((e) => <li>{e.message}</li>)}</ul>
+    {view.isNew ? null : <p>You can view and copy the source of this page.</p>}
+  </Message>
+)}
+{!readOnly && view.protectedLevel && (
+  <Message type="warning">
+    <strong>Note:</strong> This page has been protected so that only {view.protectedLevel === 'sysop' ? 'administrators' : 'autoconfirmed users'} can edit it.
+  </Message>
+)}
+{!readOnly && view.isNew && !view.previewHtml && !view.conflict && (
+  <Message>You have followed a link to a page that does not exist yet. To create the page, start typing in the box below. If you are here by mistake, click your browser's <strong>back</strong> button.</Message>
+)}
+{!readOnly && ctx.user.isAnon && (
+  <Message type="warning">You are not logged in. Your IP address will be publicly visible if you make any edits.</Message>
+)}
+{view.previewHtml !== undefined && (
+  <div id="wikiPreview">
+    <h2 class="preview-heading">Preview</h2>
+    <Message type="warning"><strong>Remember that this is only a preview.</strong> Your changes have not yet been saved!</Message>
+    {view.warnings?.map((w) => <Message type="warning">{w}</Message>)}
+    <div class="mw-parser-output" set:html={view.previewHtml} />
+    <hr />
+  </div>
+)}
+{view.diff && !view.conflict && (
+  <div id="wikiDiff"><DiffTable rows={view.diff} leftHeader="Latest revision" rightHeader="Your text" /></div>
+)}
+{readOnly && view.isNew ? null : (
+  <form method="post" action={t.url({ action: 'submit' })} id="editform" class="editform">
+    <input type="hidden" name="wpEditToken" value={ctx.csrfToken} />
+    <input type="hidden" name="wpBaseRevId" value={String(view.baseRevId)} />
+    <input type="hidden" name="wpSection" value={view.section} />
+    {isNewSection && !readOnly && (
+      <div class="cdx-field editform__subject">
+        <div class="cdx-label"><label class="cdx-label__label" for="wpSummary"><span class="cdx-label__label__text">Subject</span></label></div>
+        <div class="cdx-text-input"><input id="wpSummary" name="wpSummary" class="cdx-text-input__input" value={view.summary} maxlength="255" /></div>
+      </div>
+    )}
+    <div class="cdx-text-area editform__text">
+      <textarea
+        id="wpTextbox1"
+        name="wpTextbox1"
+        rows="25"
+        lang="en"
+        dir="ltr"
+        readonly={readOnly}
+        class="cdx-text-area__textarea wikitext"
+        autofocus={!readOnly && !isNewSection}
+        spellcheck="true"
+      >{view.text}</textarea>
+    </div>
+    {!readOnly && (
+      <div class="editOptions">
+        {!isNewSection && (
+          <div class="cdx-field">
+            <div class="cdx-label"><label class="cdx-label__label" for="wpSummary"><span class="cdx-label__label__text">Summary</span></label></div>
+            <div class="cdx-text-input"><input id="wpSummary" name="wpSummary" class="cdx-text-input__input" value={view.summary} maxlength="500" placeholder="Briefly describe your changes" /></div>
+          </div>
+        )}
+        {view.canMinor && <Toggle id="wpMinoredit" name="wpMinoredit" value="1" label="This is a minor edit" checked={view.minor} />}
+        {view.captchaHtml && <Fragment set:html={view.captchaHtml} />}
+        {view.watchThis !== undefined && <Toggle id="wpWatchthis" name="wpWatchthis" value="1" label="Watch this page" checked={view.watchThis} />}
+        <p class="licensing">By publishing changes, you agree that your contribution is released under the wiki's content licence.</p>
+        <div class="editButtons">
+          <button type="submit" name="wpSave" value="1" class="cdx-button cdx-button--action-progressive cdx-button--weight-primary" accesskey="s">{view.isNew ? 'Save page' : 'Save changes'}</button>
+          <button type="submit" name="wpPreview" value="1" class="cdx-button" accesskey="p">Show preview</button>
+          {!view.isNew && <button type="submit" name="wpDiff" value="1" class="cdx-button" accesskey="v">Show changes</button>}
+          <a href={t.url()} class="cdx-button cdx-button--fake-button cdx-button--fake-button--enabled cdx-button--weight-quiet cdx-button--action-destructive">Cancel</a>
+        </div>
+      </div>
+    )}
+  </form>
+)}
+{view.templates && view.templates.length > 0 && (
+  <div class="templatesUsed">
+    <p>{view.previewHtml !== undefined ? 'Templates used in this preview:' : 'Templates used on this page:'}</p>
+    <ul>
+      {view.templates.map(({ title: tt, exists }) => (
+        <li>
+          <a href={exists ? tt.url() : tt.url({ action: 'edit', redlink: 1 })} class:list={[{ new: !exists }]}>{tt.prefixedText}</a>{' '}
+          (<a href={tt.url({ action: 'edit' })}>{exists ? 'edit' : 'create'}</a>)
+        </li>
+      ))}
+    </ul>
+  </div>
+)}
+{view.conflict && (
+  <div id="wpConflict">
+    <h2>Differences</h2>
+    <DiffTable rows={view.diff ?? []} leftHeader="Current version" rightHeader="Your text" />
+    <h2>Your text</h2>
+    <div class="cdx-text-area"><textarea id="wpTextbox2" rows="15" readonly class="cdx-text-area__textarea wikitext">{view.conflict.yourText}</textarea></div>
+  </div>
+)}
+{t.ns === NS.MEDIAWIKI && !readOnly && <p class="note">Pages in the MediaWiki namespace hold interface messages.</p>}

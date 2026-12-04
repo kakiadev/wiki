@@ -1,0 +1,39 @@
+---
+import type { DiffRow } from '../../wiki/diff';
+interface Props { rows: DiffRow[]; leftHeader?: string; rightHeader?: string }
+const { rows, leftHeader, rightHeader } = Astro.props;
+---
+<table class="diff">
+  <colgroup><col class="diff-marker" /><col class="diff-content" /><col class="diff-marker" /><col class="diff-content" /></colgroup>
+  {(leftHeader || rightHeader) && (
+    <tr class="diff-title">
+      <td colspan="2" class="diff-otitle" set:html={leftHeader ?? ''} />
+      <td colspan="2" class="diff-ntitle" set:html={rightHeader ?? ''} />
+    </tr>
+  )}
+  {rows.length === 0 && <tr><td colspan="4" class="diff-notice">No difference</td></tr>}
+  {rows.map((r) => {
+    if (r.type === 'lineno') {
+      return (
+        <tr>
+          <td colspan="2" class="diff-lineno">Line {r.left}:</td>
+          <td colspan="2" class="diff-lineno">Line {r.right}:</td>
+        </tr>
+      );
+    }
+    if (r.type === 'context') {
+      return (
+        <tr>
+          <td class="diff-marker"></td><td class="diff-context"><div set:html={r.left} /></td>
+          <td class="diff-marker"></td><td class="diff-context"><div set:html={r.right} /></td>
+        </tr>
+      );
+    }
+    return (
+      <tr>
+        {r.left === null ? <td colspan="2" class="diff-empty"></td> : <><td class="diff-marker" data-marker="−"></td><td class="diff-deletedline"><div set:html={r.left} /></td></>}
+        {r.right === null ? <td colspan="2" class="diff-empty"></td> : <><td class="diff-marker" data-marker="+"></td><td class="diff-addedline"><div set:html={r.right} /></td></>}
+      </tr>
+    );
+  })}
+</table>

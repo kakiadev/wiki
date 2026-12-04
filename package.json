@@ -1,0 +1,34 @@
+{
+  "name": "astrowiki",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "deploy": "npm run db:migrate:remote && wrangler deploy",
+    "db:reset:local": "rm -rf .wrangler/state && wrangler d1 migrations apply DB --local",
+    "test:e2e": "node tests/e2e/flows.mjs"
+  },
+  "license": "GPL-2.0-or-later",
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.10",
+    "@wikimedia/codex": "^2.8.0",
+    "@wikimedia/codex-design-tokens": "^2.8.0",
+    "astro": "^7.4.14",
+    "diff": "^9.0.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  },
+  "type": "module",
+  "private": true
+}

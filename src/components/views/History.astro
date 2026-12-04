@@ -1,0 +1,44 @@
+---
+import type { HistoryView } from '../../wiki/views';
+import { formatComment, formatSizeDiff, userToolLinks } from '../../wiki/format';
+import { formatTime } from '../../wiki/time';
+interface Props { view: HistoryView }
+const { view } = Astro.props;
+const t = view.title!;
+---
+<div class="mw-history-legend">
+  <p>For any version listed below, click on its date to view it. <b>(cur)</b> = difference from current version, <b>(prev)</b> = difference from preceding version, <b>m</b> = minor edit.</p>
+</div>
+<form action="/w/index.php" method="get" id="mw-history-compare">
+  <input type="hidden" name="title" value={t.prefixedDbKey} />
+  {view.rows.length > 1 && <p><button type="submit" class="historysubmit cdx-button">Compare selected revisions</button></p>}
+  <ul id="pagehistory">
+    {view.rows.map((r, i) => {
+      const size = formatSizeDiff(r.rev_len, r.rev_parent_id ? r.parent_len : 0);
+      const isCur = r.rev_id === view.latestId;
+      return (
+        <li data-mw-revid={r.rev_id}>
+          <span class="mw-history-histlinks">
+            ({isCur ? 'cur' : <a href={t.url({ diff: view.latestId, oldid: r.rev_id })}>cur</a>} | {r.rev_parent_id ? <a href={t.url({ diff: r.rev_id, oldid: r.rev_parent_id })}>prev</a> : 'prev'})
+          </span>{' '}
+          <input type="radio" name="oldid" value={String(r.rev_id)} checked={i === 1} aria-label="Select older revision" />
+          <input type="radio" name="diff" value={String(r.rev_id)} checked={i === 0} aria-label="Select newer revision" />{' '}
+          <a href={isCur ? t.url() : t.url({ oldid: r.rev_id })} class="mw-changeslist-date">{formatTime(r.rev_timestamp)}</a>{' '}
+          <span class="history-user" set:html={userToolLinks(r.actor_name, !r.actor_user)} />
+          <span class="mw-changeslist-separator">. .</span>
+          {r.rev_minor_edit ? <abbr class="minoredit" title="This is a minor edit">m</abbr> : null}
+          <span class="history-size">({r.rev_len.toLocaleString('en-US')} bytes)</span>{' '}
+          <span class={size.cls}>({size.text})</span>
+          {r.rev_comment && <span class="comment">(<Fragment set:html={formatComment(r.rev_comment, t)} />)</span>}
+          {isCur && view.rollback && <Fragment set:html={' ' + view.rollback} />}
+          {view.canUndo && r.rev_parent_id ? (
+            <span class="mw-history-undo">{' '}(<a href={t.url({ action: 'edit', undoafter: r.rev_parent_id, undo: r.rev_id })}>undo</a>)</span>
+          ) : null}
+        </li>
+      );
+    })}
+  </ul>
+</form>
+{view.nextOffset && (
+  <p class="pager"><a href={t.url({ action: 'history', offset: view.nextOffset, limit: view.limit })}>Older {view.limit} →</a></p>
+)}

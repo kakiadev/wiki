@@ -1,0 +1,56 @@
+---
+import type { ProtectView } from '../../wiki/views';
+import type { Ctx } from '../../wiki/context';
+import { can, PROTECTION_LEVELS } from '../../wiki/user';
+import { EXPIRY_OPTIONS, formatTime } from '../../wiki/time';
+import Message from '../cdx/Message.astro';
+import Field from '../cdx/Field.astro';
+import Toggle from '../cdx/Toggle.astro';
+interface Props { view: ProtectView; ctx: Ctx }
+const { view, ctx } = Astro.props;
+const t = view.title!;
+const canProtect = can(ctx.user, 'protect');
+const levelLabel = PROTECTION_LEVELS.find(([l]) => l === view.currentLevel)?.[1] ?? view.currentLevel;
+---
+{view.notices.map((n) => <Message type="error">{n}</Message>)}
+<p>
+  {view.currentLevel ? (
+    <>Current protection: <b>{levelLabel}</b> ({view.currentExpiry ? `expires ${formatTime(view.currentExpiry)}` : 'indefinite'}).</>
+  ) : (
+    <>This page is not currently protected.</>
+  )}
+  {view.currentMoveLevel && view.currentMoveLevel !== view.currentLevel && <> Move protection: <b>{PROTECTION_LEVELS.find(([l]) => l === view.currentMoveLevel)?.[1]}</b>.</>}
+</p>
+{view.pageExists === false && <Message>This page does not exist. Protecting it will stop it from being created.</Message>}
+{canProtect && (
+  <form method="post" action={t.url({ action: 'protect' })} class="wiki-form">
+    <input type="hidden" name="wpEditToken" value={ctx.csrfToken} />
+    <div class="wiki-form__body">
+      <Field label={view.pageExists === false ? 'Create' : 'Edit'} group>
+        {PROTECTION_LEVELS.map(([value, label]) => (
+          <Toggle type="radio" id={`lvl-${value || 'all'}`} name="mwProtect-level-edit" value={value} label={label} checked={value === view.currentLevel} />
+        ))}
+      </Field>
+      {view.pageExists !== false && (
+        <Field label="Move" group>
+          {PROTECTION_LEVELS.map(([value, label]) => (
+            <Toggle type="radio" id={`mlvl-${value || 'all'}`} name="mwProtect-level-move" value={value} label={label} checked={value === view.currentMoveLevel} />
+          ))}
+        </Field>
+      )}
+      <Field label="Expires" for="mwProtect-expiry">
+        <select id="mwProtect-expiry" name="mwProtect-expiry" class="cdx-select">
+          {EXPIRY_OPTIONS.map(([v, l]) => <option value={v}>{l}</option>)}
+        </select>
+      </Field>
+      <Field label="Reason" for="mwProtect-reason">
+        <div class="cdx-text-input"><input id="mwProtect-reason" name="mwProtect-reason" class="cdx-text-input__input" maxlength="255" /></div>
+      </Field>
+      <div class="wiki-form__actions">
+        <button type="submit" class="cdx-button cdx-button--action-progressive cdx-button--weight-primary">Confirm</button>
+      </div>
+    </div>
+  </form>
+)}
+<h2>Protection log</h2>
+<div set:html={view.logHtml} />

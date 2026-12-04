@@ -1,0 +1,18 @@
+---
+import type { ListView } from '../../wiki/views';
+import type { Ctx } from '../../wiki/context';
+import Form from '../Form.astro';
+interface Props { view: ListView; ctx: Ctx }
+const { view, ctx } = Astro.props;
+---
+{view.form && <Form form={view.form} csrfToken={ctx.csrfToken} />}
+{view.intro && <div class="intro" set:html={view.intro} />}
+{view.items.length > 0 ? (
+  <ul class:list={['special-list', { columns: view.columns }]}>
+    {view.items.map((i) => <li set:html={i} />)}
+  </ul>
+) : (
+  view.empty && <p class="empty">{view.empty}</p>
+)}
+{view.next && <p class="pager"><a href={view.next.href}>{view.next.label}</a></p>}
+{view.after && <div class="after" set:html={view.after} />}
