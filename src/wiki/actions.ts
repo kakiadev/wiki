@@ -13,7 +13,6 @@ import {
   getOrCreateActor,
   getPage,
   getPageById,
-  getPageTexts,
   getRestriction,
   getRevision,
   logStatement,
@@ -31,7 +30,7 @@ import { addedLinks } from './spam';
 import { getParserCache, purgeParserCache, saveParserCache, touchBacklinksStatements } from './parsercache';
 import { logListHtml, userLinkHtml } from './format';
 import { deletedNotice } from './pageops';
-import { filePageSections, getFiles } from './files';
+import { filePageSections } from './files';
 import { isWatched, markSeen, notifyWatchersStatement, setWatched } from './watchlist';
 import { sendEditNotifications } from './email';
 import { escapeAttr, escapeHtml } from './html';
@@ -42,30 +41,16 @@ import { formatTime, nowIso, parseExpiry } from './time';
 import { NS, Title } from './title';
 import { can, editPermissionErrors, PROTECTION_LEVELS } from './user';
 import { errorView, type ArticleView, type DiffView, type EditView, type HistoryView, type ProtectView, type View } from './views';
+import { RenderData } from './renderdata';
+import { makeRenderData } from './renderdata.live';
 import { Database } from './services/Database';
 import type { WikiEffect } from './services/layers';
 
-/**
- * The parser and preprocessor still take Promise callbacks for the data they need. These run the
- * lookups as effects with the services of the current request.
- */
-export function parserData(ctx: Ctx) {
-  return Effect.gen(function* () {
-    const run = Effect.runPromiseWith(yield* Effect.context<Database>());
-    return {
-      linkExists: (titles: Title[]) => run(pagesExist(titles)),
-      fetchTemplates: (titles: Title[]) => run(getPageTexts(titles)),
-      fileInfo: (names: string[]) => run(getFiles(names)),
-      server: ctx.url.origin,
-    };
-  });
-}
+/** Give the parser its data from D1: a fresh RenderData for each parse, so nothing is stale. */
+const withRenderData = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideServiceEffect(effect, RenderData, makeRenderData);
 
 export function render(ctx: Ctx, text: string, title: Title, editSections: boolean) {
-  return Effect.gen(function* () {
-    const data = yield* parserData(ctx);
-    return yield* Effect.promise(() => parse(text, { title, editSections, ...data }));
-  });
+  return withRenderData(parse(text, { title, editSections, server: ctx.url.origin }));
 }
 
 /**
@@ -104,9 +89,8 @@ export function updatePageLinks(
 /** MediaWiki's pre-save transform: {{subst:}} first, then signatures and the pipe trick. */
 export function pst(ctx: Ctx, text: string, title: Title): WikiEffect<string> {
   return Effect.gen(function* () {
-    const { linkExists, fetchTemplates, server } = yield* parserData(ctx);
-    const substituted = yield* Effect.promise(() =>
-      substituteTemplates(text.replace(/\r\n?/g, '\n'), { title, now: new Date(), linkExists, fetchTemplates, server }),
+    const substituted = yield* withRenderData(
+      substituteTemplates(text.replace(/\r\n?/g, '\n'), { title, now: new Date(), server: ctx.url.origin }),
     );
     return preSaveTransform(substituted, ctx.user.name, ctx.user.isAnon);
   });
@@ -375,10 +359,7 @@ export function editAction(ctx: Ctx, title: Title): WikiEffect<View | Response> 
         if (notice) base.notices.push(notice);
       }
       // "Templates used on this page", like MediaWiki's edit form.
-      const { linkExists, fetchTemplates, server } = yield* parserData(ctx);
-      const used = text.includes('{{')
-        ? (yield* Effect.promise(() => preprocess(text, { title, now: new Date(), fetchTemplates, linkExists, server }))).templates
-        : [];
+      const used = text.includes('{{') ? (yield* withRenderData(preprocess(text, { title, now: new Date(), server: ctx.url.origin }))).templates : [];
       return { ...base, text, baseRevId: page?.page_latest ?? 0, oldid, templates: yield* templateList(ctx, used) };
     }
 
