@@ -12,7 +12,7 @@
  * cached forever. /images/<Name> redirects to the current version.
  */
 import type { APIContext } from 'astro';
-import { env } from 'cloudflare:workers';
+import { Effect, Option } from 'effect';
 import { afterEdit, updatePageLinks } from './actions';
 import { logAbuse, pingLimiter, RATE_LIMIT_MESSAGE } from './antispam';
 import { config } from './config';
@@ -20,6 +20,10 @@ import type { Ctx } from './context';
 import { assertStatement, getActiveBlock, getOrCreateActor, getPage, isAssertFailure, logStatement, saveRevision, type DB } from './db';
 import { formatComment, link, specialPage, userToolLinks } from './format';
 import { escapeAttr, escapeHtml } from './html';
+import { Database } from './services/Database';
+import { FileStore } from './services/FileStore';
+import { features, runWiki } from './services/runtime';
+import { Thumbnailer } from './services/Thumbnailer';
 import { fileUrl, formatBytes, imageSrc, type FileInfo } from './media';
 import { extensionOf, isVector, MIME_BY_EXTENSION, sniffImage, svgProblem } from './mediainfo';
 import { formatTime, nowIso } from './time';
@@ -27,8 +31,9 @@ import { NS, Title } from './title';
 import { can, describeBlock, editPermissionErrors, rightsFor } from './user';
 import { errorView, type FormSpec, type FormView, type MessageView, type View } from './views';
 
-export function fileStore(): R2Bucket | null {
-  return env.FILES ?? null;
+/** Are uploads enabled (is the FILES bucket bound)? */
+export function fileStore(): boolean {
+  return features().uploads;
 }
 
 const objectKey = (hash: string) => `files/${hash}`;
@@ -182,8 +187,6 @@ export async function fileMoveProblem(db: DB, from: Title, to: Title, deletingTa
 
 // ---- serving --------------------------------------------------------------------------------
 
-const RASTER_OUTPUT = new Set(['image/png', 'image/jpeg', 'image/webp']);
-
 function fileHeaders(mime: string, name: string, hash: string, isPublic: boolean): Headers {
   return new Headers({
     'Content-Type': mime,
@@ -196,93 +199,112 @@ function fileHeaders(mime: string, name: string, hash: string, isPublic: boolean
   });
 }
 
+const textResponse = (body: string, status: number) => new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=UTF-8' } });
+
 /** GET /images/… */
-export async function serveFile(context: APIContext): Promise<Response> {
-  const notFound = () => new Response('File not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=UTF-8' } });
-  const user = context.locals.user;
-  if (!can(user, 'read')) return new Response('Login required', { status: 403, headers: { 'Content-Type': 'text/plain; charset=UTF-8' } });
-  const bucket = fileStore();
-  if (!bucket) return notFound();
-  const db = env.DB;
-  let parts: string[];
-  try {
-    parts = context.url.pathname.replace(/^\/images\//, '').split('/').map(decodeURIComponent);
-  } catch {
-    return notFound();
-  }
+export function serveFile(context: APIContext): Promise<Response> {
+  return runWiki(
+    serveFileEffect(context).pipe(
+      Effect.catchTags({
+        DatabaseError: (e) => Effect.logError('serving a file failed', e.operation, e.cause).pipe(Effect.as(textResponse('Internal error', 500))),
+        StorageError: (e) => Effect.logError('serving a file failed', e.operation, e.key, e.cause).pipe(Effect.as(textResponse('Internal error', 500))),
+      }),
+    ),
+  );
+}
 
-  // /images/Name → the current version.
-  if (parts.length === 1) {
-    const t = Title.newFromText(parts[0], NS.FILE);
-    const file = t && t.ns === NS.FILE ? await getFile(db, t.dbKey) : null;
-    return file ? context.redirect(fileUrl({ name: file.img_name, hash: file.img_hash }), 302) : notFound();
-  }
+const serveFileEffect = (context: APIContext) =>
+  Effect.gen(function* () {
+    const notFound = textResponse('File not found', 404);
+    if (!can(context.locals.user, 'read')) return textResponse('Login required', 403);
+    const store = yield* FileStore;
+    if (!store.enabled) return notFound;
+    const db = yield* Database;
+    let parts: string[];
+    try {
+      parts = context.url.pathname.replace(/^\/images\//, '').split('/').map(decodeURIComponent);
+    } catch {
+      return notFound;
+    }
 
-  let width = 0;
-  let prefix: string;
-  let name: string;
-  if (parts.length === 3 && parts[0] === 'thumb') {
-    const m = /^(\d+)px-(.+)$/.exec(parts[2]);
-    if (!m) return notFound();
-    width = Number(m[1]);
-    [prefix, name] = [parts[1], m[2]];
-  } else if (parts.length === 2) {
-    [prefix, name] = parts;
-  } else return notFound();
-  if (!/^[0-9a-f]{16}$/.test(prefix)) return notFound();
+    // /images/Name → the current version.
+    if (parts.length === 1) {
+      const t = Title.newFromText(parts[0], NS.FILE);
+      if (!t || t.ns !== NS.FILE) return notFound;
+      const file = yield* db.first<ImageRow>('SELECT * FROM image WHERE img_name = ?', t.dbKey);
+      return Option.match(file, {
+        onNone: () => notFound,
+        onSome: (f) => context.redirect(fileUrl({ name: f.img_name, hash: f.img_hash }), 302),
+      });
+    }
 
-  // Only versions of existing files are served, not deleted ones.
-  const version = await db
-    .prepare(
+    let width = 0;
+    let prefix: string;
+    let name: string;
+    if (parts.length === 3 && parts[0] === 'thumb') {
+      const m = /^(\d+)px-(.+)$/.exec(parts[2]);
+      if (!m) return notFound;
+      width = Number(m[1]);
+      [prefix, name] = [parts[1], m[2]];
+    } else if (parts.length === 2) {
+      [prefix, name] = parts;
+    } else return notFound;
+    if (!/^[0-9a-f]{16}$/.test(prefix)) return notFound;
+
+    // Only versions of existing files are served, not deleted ones.
+    const found = yield* db.first<{ hash: string; mime: string; width: number }>(
       `SELECT img_hash AS hash, img_mime AS mime, img_width AS width FROM image WHERE img_name = ?1 AND substr(img_hash, 1, 16) = ?2
        UNION ALL SELECT oi_hash, oi_mime, oi_width FROM oldimage WHERE oi_name = ?1 AND substr(oi_hash, 1, 16) = ?2 LIMIT 1`,
-    )
-    .bind(name, prefix)
-    .first<{ hash: string; mime: string; width: number }>();
-  if (!version) return notFound();
+      name,
+      prefix,
+    );
+    if (Option.isNone(found)) return notFound;
+    const version = found.value;
 
-  // Private wikis (no read right for everyone) must not let shared caches keep files.
-  const isPublic = rightsFor(['*']).has('read');
-  const headers = fileHeaders(version.mime, name, version.hash, isPublic);
-  if (context.request.headers.get('If-None-Match') === `"${version.hash}"`) return new Response(null, { status: 304, headers });
+    // Private wikis (no read right for everyone) must not let shared caches keep files.
+    const isPublic = rightsFor(['*']).has('read');
+    const headers = fileHeaders(version.mime, name, version.hash, isPublic);
+    if (context.request.headers.get('If-None-Match') === `"${version.hash}"`) return new Response(null, { status: 304, headers });
 
-  if (width) {
-    if (width >= version.width || isVector(version.mime)) return context.redirect(fileUrl({ name, hash: version.hash }), 302);
-    const thumb = await thumbnail(bucket, version.hash, version.mime, width);
-    if (thumb) {
-      headers.set('Content-Type', thumb.contentType);
-      return new Response(thumb.body, { headers });
+    if (width) {
+      if (width >= version.width || isVector(version.mime)) return context.redirect(fileUrl({ name, hash: version.hash }), 302);
+      const thumb = yield* thumbnail(version.hash, version.mime, width);
+      if (Option.isSome(thumb)) {
+        headers.set('Content-Type', thumb.value.contentType);
+        return new Response(thumb.value.body, { headers });
+      }
+      // No resizing available: the browser scales the original.
     }
-    // No resizing available: the browser scales the original.
-  }
-  const object = await bucket.get(objectKey(version.hash));
-  if (!object) return notFound();
-  headers.set('Content-Length', String(object.size));
-  return new Response(object.body, { headers });
-}
+    const object = yield* store.get(objectKey(version.hash));
+    if (Option.isNone(object)) return notFound;
+    headers.set('Content-Length', String(object.value.size));
+    return new Response(object.value.body, { headers });
+  });
 
-/** A scaled version from the R2 thumbnail cache, or made with the Images binding; null if unavailable. */
-async function thumbnail(bucket: R2Bucket, hash: string, mime: string, width: number): Promise<{ body: ReadableStream | ArrayBuffer; contentType: string } | null> {
-  const images = env.IMAGES;
-  if (!images || !RASTER_OUTPUT.has(mime)) return null;
-  const key = `thumbs/${hash}/${width}`;
-  const cached = await bucket.get(key);
-  if (cached) return { body: cached.body, contentType: cached.httpMetadata?.contentType ?? mime };
-  try {
-    const original = await bucket.get(objectKey(hash));
-    if (!original) return null;
-    const result = await images
-      .input(original.body)
-      .transform({ width })
-      .output({ format: mime as 'image/png' | 'image/jpeg' | 'image/webp' });
-    const data = await new Response(result.image()).arrayBuffer();
-    await bucket.put(key, data, { httpMetadata: { contentType: result.contentType() } });
-    return { body: data, contentType: result.contentType() };
-  } catch (e) {
-    console.error('thumbnail failed', hash, width, e);
-    return null;
-  }
-}
+/**
+ * A scaled version from the R2 thumbnail cache, or made with the Images binding and cached.
+ * None if resizing isn't available or fails; the browser then scales the original.
+ */
+const thumbnail = (hash: string, mime: string, width: number) =>
+  Effect.gen(function* () {
+    const store = yield* FileStore;
+    const thumbnailer = yield* Thumbnailer;
+    if (!thumbnailer.enabled) return Option.none<{ body: ReadableStream | ArrayBuffer; contentType: string }>();
+    const key = `thumbs/${hash}/${width}`;
+    const cached = yield* store.get(key);
+    if (Option.isSome(cached)) return Option.some({ body: cached.value.body, contentType: cached.value.httpMetadata?.contentType ?? mime });
+    const original = yield* store.get(objectKey(hash));
+    if (Option.isNone(original)) return Option.none();
+    const made = yield* thumbnailer.resize(original.value.body, mime, width);
+    if (Option.isNone(made)) return Option.none();
+    yield* store.put(key, made.value.data, { httpMetadata: { contentType: made.value.contentType } });
+    return Option.some({ body: made.value.data as ReadableStream | ArrayBuffer, contentType: made.value.contentType });
+  }).pipe(
+    Effect.catchTags({
+      ImageError: (e) => Effect.logError('thumbnail failed', hash, width, e.cause).pipe(Effect.as(Option.none())),
+      StorageError: (e) => Effect.logError('thumbnail failed', hash, width, e.cause).pipe(Effect.as(Option.none())),
+    }),
+  );
 
 // ---- file description pages -----------------------------------------------------------------
 
@@ -386,8 +408,7 @@ function uploadForm(dest: string, description: string, watch: boolean, withIgnor
 export async function uploadSpecial(ctx: Ctx): Promise<View | Response> {
   const self = specialPage('Upload');
   const db = ctx.db;
-  const bucket = fileStore();
-  if (!bucket) {
+  if (!fileStore()) {
     return errorView('Uploads disabled', 'File uploads are not enabled on this wiki: no R2 bucket is bound as <code>FILES</code>. See the README for how to enable them.', 503, self);
   }
   if (ctx.user.isAnon) {
@@ -461,7 +482,12 @@ export async function uploadSpecial(ctx: Ctx): Promise<View | Response> {
 
   // Store the content (once per distinct content), then record the version.
   const key = objectKey(hash);
-  if (!(await bucket.head(key))) await bucket.put(key, bytes, { httpMetadata: { contentType: info.mime }, sha256: hash });
+  await runWiki(
+    Effect.gen(function* () {
+      const store = yield* FileStore;
+      if (!(yield* store.exists(key))) yield* store.put(key, bytes, { httpMetadata: { contentType: info.mime }, sha256: hash });
+    }),
+  );
 
   const actorId = await getOrCreateActor(db, ctx.user.id, ctx.user.name);
   const now = nowIso();

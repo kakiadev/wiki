@@ -13,7 +13,8 @@ import type { Ctx } from './context';
 import { getUserById, getUserByName, type DB, type UserRow } from './db';
 import { formatComment, link, specialPage } from './format';
 import { escapeHtml } from './html';
-import { emailEnabled, trySend } from './mail';
+import { trySend } from './services/Mailer';
+import { emailEnabled, runWiki } from './services/runtime';
 import { formatDate, formatTime, nowIso } from './time';
 import { normalizeUserName, NS, Title } from './title';
 import { errorView, type FormField, type FormView, type View } from './views';
@@ -76,14 +77,14 @@ export async function sendConfirmation(ctx: Ctx, user: { user_id: number; user_n
   const token = await createToken(ctx.db, user.user_id, 'confirm', config.emailConfirmationExpiry, email);
   const url = ctx.url.origin + specialPage('ConfirmEmail', token).url();
   const days = Math.round(config.emailConfirmationExpiry / 86400);
-  return trySend(ctx.db, {
+  return runWiki(trySend({
     to: email,
     subject: `${config.siteName} email address confirmation`,
     text:
       `Someone, probably you, from IP address ${ctx.user.ip}, has registered an account "${user.user_name}" with this email address on ${config.siteName}.\n\n` +
       `To confirm that this account really does belong to you and activate email features on ${config.siteName}, open this link in your browser:\n\n${url}\n\n` +
       `If you did not register the account, ignore this email. This confirmation code will expire in ${days} days.`,
-  });
+  }));
 }
 
 /** Special:ConfirmEmail (send a code) and Special:ConfirmEmail/TOKEN (confirm). */
@@ -138,14 +139,14 @@ async function sendReset(ctx: Ctx, user: UserRow): Promise<void> {
   const token = await createToken(ctx.db, user.user_id, 'reset', config.passwordResetExpiry);
   const url = ctx.url.origin + specialPage('PasswordReset', token).url();
   const minutes = Math.round(config.passwordResetExpiry / 60);
-  await trySend(ctx.db, {
+  await runWiki(trySend({
     to: user.user_email,
     subject: `${config.siteName} password reset`,
     text:
       `Someone (probably you, from IP address ${ctx.user.ip}) requested a reset of your password for ${config.siteName}.\n\n` +
       `To choose a new password for the account "${user.user_name}", open this link within ${minutes} minutes:\n\n${url}\n\n` +
       `If you did not ask for this, or you remember your password and no longer want to change it, ignore this email and keep using your current password.`,
-  });
+  }));
 }
 
 /** Special:PasswordReset (ask for a link) and Special:PasswordReset/TOKEN (choose a new password). */
@@ -237,8 +238,8 @@ async function choosePassword(ctx: Ctx, token: string): Promise<View | Response>
     ctx.db.prepare('UPDATE user SET user_password = ?, user_touched = ? WHERE user_id = ?').bind(hash, nowIso(), user.user_id),
   ]);
   if (!update.meta.changes) return errorView('Reset password', 'The password could not be changed.', 500, self);
-  await destroyAllSessions(ctx.db, user.user_id);
-  await createSession(ctx.db, ctx.astro.cookies, user.user_id, ctx.secure);
+  await runWiki(destroyAllSessions(user.user_id));
+  await runWiki(createSession(ctx.astro.cookies, user.user_id, ctx.secure));
   return page('PasswordReset', 'Reset password', {
     success: `Your password has been changed and you are now logged in as ${user.user_name}. Other sessions have been logged out.`,
     intro: `<p>${link(Title.newFromText(config.mainPage)!, 'Return to ' + config.mainPage)}.</p>`,
@@ -282,11 +283,11 @@ export const changeEmail = async (ctx: Ctx): Promise<View | Response> => {
   ]);
   // Tell the old (confirmed) address, so a hijacked account doesn't go unnoticed.
   if (user.user_email && user.user_email_authenticated && user.user_email !== email) {
-    await trySend(ctx.db, {
+    await runWiki(trySend({
       to: user.user_email,
       subject: `${config.siteName} email address changed`,
       text: `Someone (probably you, from IP address ${ctx.user.ip}) changed the email address of the account "${user.user_name}" on ${config.siteName} ${email ? 'to another address' : 'by removing it'}.\n\nIf this wasn't you, contact an administrator immediately.`,
-    });
+    }));
   }
   const sent = email ? await sendConfirmation(ctx, user, email) : false;
   view.form = null;
@@ -371,7 +372,7 @@ export async function sendEditNotifications(ctx: Ctx, title: Title, revId: numbe
   const changed = rev?.rev_parent_id ? 'changed' : 'created';
   for (const { user, reason } of recipients.values()) {
     const diff = rev?.rev_parent_id ? `\n\nTo see this change: ${origin}${title.url({ diff: revId, oldid: rev.rev_parent_id })}` : '';
-    await trySend(db, {
+    await runWiki(trySend({
       to: user.user_email!,
       subject: `${config.siteName} page ${title.prefixedText} has been ${changed} by ${editor}`,
       text:
@@ -381,7 +382,7 @@ export async function sendEditNotifications(ctx: Ctx, title: Title, revId: numbe
         `Editor's summary: ${rev?.rev_comment ? stripLinks(rev.rev_comment) : '(none)'}\n\n` +
         (reason === 'watch' ? 'There will be no other notifications for further changes unless you visit this page while logged in.\n\n' : '') +
         `To change your email notification settings, visit ${origin}${specialPage('Preferences').url()}`,
-    });
+    }));
   }
 }
 

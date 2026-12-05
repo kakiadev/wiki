@@ -282,7 +282,7 @@ the sender address:
 - `outbox`: for development and tests only. Messages are stored in the `mail_outbox` table instead
   of being sent. `.dev.vars.example` turns it on locally.
 
-The provider is behind a small interface in `src/wiki/mail.ts`.
+The provider is behind the `Mailer` service in `src/wiki/services/Mailer.ts`.
 
 ### Spam protection
 
@@ -368,8 +368,10 @@ src/wiki/db.ts            D1 queries
 src/wiki/links.ts         link tables (LinksUpdate) and their reports
 src/wiki/parsercache.ts   rendered-page cache and invalidation
 src/wiki/auth.ts          passwords, sessions, CSRF, login throttle
-src/wiki/email.ts         confirmation, password reset, preferences, notifications (mail.ts: providers)
+src/wiki/email.ts         confirmation, password reset, preferences, notifications
 src/wiki/user.ts          rights and edit permission checks
+src/wiki/services/        Effect services over the bindings: Database (D1), FileStore (R2), Thumbnailer
+                          (Images), Mailer, Captcha (Turnstile); layers.ts wires them, runtime.ts runs them
 src/components/           the skin and view components (src/components/cdx: Codex wrappers)
 src/styles/               codex.css (tokens + component CSS) and skin.css
 ```

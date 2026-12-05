@@ -17,7 +17,7 @@ import { movePageSpecial, undeleteSpecial } from './pageops';
 import { filePathSpecial, fileStore, listFilesSpecial, uploadSpecial } from './files';
 import { buildMatch, searchText } from './search';
 import { changeEmail, confirmEmail, passwordReset, preferences, sendConfirmation } from './email';
-import { emailEnabled } from './mail';
+import { emailEnabled, runWiki } from './services/runtime';
 import { captchaHtml, captchaSiteKey, getAbuseLog, logAbuse, needsCaptcha, pingLimiter, verifyCaptcha } from './antispam';
 import { getWatchedTitles, markAllSeen, removeFromWatchlist, replaceWatchlist } from './watchlist';
 import { formatDate, formatTime, EXPIRY_OPTIONS, nowIso, parseExpiry } from './time';
@@ -106,17 +106,17 @@ export async function tryLogin(ctx: Ctx, rawName: string, password: string): Pro
   const failed: LoginResult = { ok: false, code: 'failed', message: 'Incorrect username or password entered. Please try again.' };
   const name = normalizeUserName(rawName);
   if (!name) return failed;
-  if (await isLoginThrottled(ctx.db, name)) {
+  if (await runWiki(isLoginThrottled(name))) {
     return { ok: false, code: 'throttled', message: 'You have made too many recent login attempts. Please wait a few minutes before trying again.' };
   }
   const user = await getUserByName(ctx.db, name);
   // Hash even for unknown users so response time doesn't reveal which names exist.
   const ok = user ? await verifyPassword(password, user.user_password) : (await hashPassword(password), false);
   if (!user || !ok) {
-    await recordFailedLogin(ctx.db, name);
+    await runWiki(recordFailedLogin(name));
     return failed;
   }
-  await clearFailedLogins(ctx.db, name);
+  await runWiki(clearFailedLogins(name));
   // passwordIterations changed since this hash was made: store a new one (MediaWiki does the same).
   if (passwordNeedsRehash(user.user_password)) {
     await ctx.db
@@ -124,7 +124,7 @@ export async function tryLogin(ctx: Ctx, rawName: string, password: string): Pro
       .bind(await hashPassword(password), user.user_id, user.user_password)
       .run();
   }
-  await createSession(ctx.db, ctx.astro.cookies, user.user_id, ctx.secure);
+  await runWiki(createSession(ctx.astro.cookies, user.user_id, ctx.secure));
   return { ok: true, user };
 }
 
@@ -211,7 +211,7 @@ const createAccount: Handler = async (ctx) => {
     );
   }
   await ctx.db.batch(statements);
-  await createSession(ctx.db, ctx.astro.cookies, row.user_id, ctx.secure);
+  await runWiki(createSession(ctx.astro.cookies, row.user_id, ctx.secure));
   if (email) await sendConfirmation(ctx, { user_id: row.user_id, user_name: name }, email);
   return ctx.redirect(ctx.param('returnto') ? returnTo(ctx) : userPage(name).url(), 303);
 };
@@ -221,7 +221,7 @@ const userLogout: Handler = async (ctx) => {
     return formView(ctx, 'UserLogout', 'Log out', null, { intro: '<p>You are not logged in.</p>' });
   }
   if (ctx.isPost && ctx.tokenOk()) {
-    await destroySession(ctx.db, ctx.astro.cookies);
+    await runWiki(destroySession(ctx.astro.cookies));
     return ctx.redirect(returnTo(ctx), 303);
   }
   return formView(ctx, 'UserLogout', 'Log out', {
@@ -258,8 +258,8 @@ const changePassword: Handler = async (ctx) => {
   if (view.errors.length || !user) return view;
   await ctx.db.prepare('UPDATE user SET user_password = ?, user_touched = ? WHERE user_id = ?').bind(await hashPassword(next), nowIso(), user.user_id).run();
   // Log out everywhere else, then start a fresh session here.
-  await destroyAllSessions(ctx.db, user.user_id);
-  await createSession(ctx.db, ctx.astro.cookies, user.user_id, ctx.secure);
+  await runWiki(destroyAllSessions(user.user_id));
+  await runWiki(createSession(ctx.astro.cookies, user.user_id, ctx.secure));
   return formView(ctx, 'ChangePassword', 'Change password', null, { success: 'Your password has been changed. Other sessions have been logged out.' });
 };
 

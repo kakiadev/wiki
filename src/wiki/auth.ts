@@ -2,8 +2,11 @@
  * Passwords (PBKDF2-SHA256 via WebCrypto), D1-backed sessions and CSRF tokens.
  */
 import type { AstroCookies } from 'astro';
+import { Effect, Option } from 'effect';
 import { config } from './config';
-import type { DB, UserRow } from './db';
+import type { UserRow } from './db';
+import { Database } from './services/Database';
+import type { DatabaseError } from './services/errors';
 import { nowIso } from './time';
 
 export const SESSION_COOKIE = 'kakia_wiki_session';
@@ -59,38 +62,52 @@ function cookieOptions(secure: boolean, maxAge?: number) {
   return { path: '/', httpOnly: true, sameSite: 'lax' as const, secure, ...(maxAge ? { maxAge } : {}) };
 }
 
-export async function createSession(db: DB, cookies: AstroCookies, userId: number, secure: boolean): Promise<void> {
-  const token = randomToken();
-  const now = new Date();
-  const expiry = new Date(now.getTime() + config.sessionLifetime * 1000);
-  await db
-    .prepare('INSERT INTO session (session_id, session_user, session_created, session_expiry) VALUES (?, ?, ?, ?)')
-    .bind(await sha256Hex(token), userId, now.toISOString(), expiry.toISOString())
-    .run();
-  cookies.set(SESSION_COOKIE, token, cookieOptions(secure, config.sessionLifetime));
-  // New session, new CSRF token (prevents session fixation of the token).
-  cookies.set(CSRF_COOKIE, randomToken(), cookieOptions(secure));
-}
+const hashToken = (token: string) => Effect.promise(() => sha256Hex(token));
 
-export async function getSessionUser(db: DB, cookies: AstroCookies): Promise<UserRow | null> {
-  const token = cookies.get(SESSION_COOKIE)?.value;
-  if (!token || token.length > 100) return null;
-  return db
-    .prepare('SELECT user.* FROM session JOIN user ON user_id = session_user WHERE session_id = ? AND session_expiry > ?')
-    .bind(await sha256Hex(token), nowIso())
-    .first<UserRow>();
-}
+export const createSession = (cookies: AstroCookies, userId: number, secure: boolean): Effect.Effect<void, DatabaseError, Database> =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const token = randomToken();
+    const now = new Date();
+    const expiry = new Date(now.getTime() + config.sessionLifetime * 1000);
+    yield* db.run(
+      'INSERT INTO session (session_id, session_user, session_created, session_expiry) VALUES (?, ?, ?, ?)',
+      yield* hashToken(token),
+      userId,
+      now.toISOString(),
+      expiry.toISOString(),
+    );
+    cookies.set(SESSION_COOKIE, token, cookieOptions(secure, config.sessionLifetime));
+    // New session, new CSRF token (prevents session fixation of the token).
+    cookies.set(CSRF_COOKIE, randomToken(), cookieOptions(secure));
+  });
 
-export async function destroySession(db: DB, cookies: AstroCookies): Promise<void> {
-  const token = cookies.get(SESSION_COOKIE)?.value;
-  if (token) await db.prepare('DELETE FROM session WHERE session_id = ?').bind(await sha256Hex(token)).run();
-  cookies.delete(SESSION_COOKIE, { path: '/' });
-  cookies.delete(CSRF_COOKIE, { path: '/' });
-}
+/** The user of the session cookie, if it names a session that hasn't expired. */
+export const getSessionUser = (cookies: AstroCookies): Effect.Effect<Option.Option<UserRow>, DatabaseError, Database> =>
+  Effect.gen(function* () {
+    const token = cookies.get(SESSION_COOKIE)?.value;
+    if (!token || token.length > 100) return Option.none();
+    const db = yield* Database;
+    return yield* db.first<UserRow>(
+      'SELECT user.* FROM session JOIN user ON user_id = session_user WHERE session_id = ? AND session_expiry > ?',
+      yield* hashToken(token),
+      nowIso(),
+    );
+  });
 
-export async function destroyAllSessions(db: DB, userId: number): Promise<void> {
-  await db.prepare('DELETE FROM session WHERE session_user = ?').bind(userId).run();
-}
+export const destroySession = (cookies: AstroCookies): Effect.Effect<void, DatabaseError, Database> =>
+  Effect.gen(function* () {
+    const token = cookies.get(SESSION_COOKIE)?.value;
+    if (token) {
+      const db = yield* Database;
+      yield* db.run('DELETE FROM session WHERE session_id = ?', yield* hashToken(token));
+    }
+    cookies.delete(SESSION_COOKIE, { path: '/' });
+    cookies.delete(CSRF_COOKIE, { path: '/' });
+  });
+
+export const destroyAllSessions = (userId: number): Effect.Effect<void, DatabaseError, Database> =>
+  Effect.flatMap(Effect.service(Database), (db) => db.run('DELETE FROM session WHERE session_user = ?', userId)).pipe(Effect.asVoid);
 
 /** Double-submit CSRF token: an HttpOnly cookie that every form echoes back in wpEditToken. */
 export function getCsrfToken(cookies: AstroCookies, secure: boolean): string {
@@ -110,23 +127,23 @@ export function checkCsrf(cookies: AstroCookies, submitted: FormDataEntryValue |
 
 // ---- Login throttling -----------------------------------------------------------------------
 
-export async function isLoginThrottled(db: DB, name: string): Promise<boolean> {
-  const since = new Date(Date.now() - config.loginThrottleWindow * 1000).toISOString();
-  const row = await db
-    .prepare('SELECT count(*) AS n FROM login_attempt WHERE la_key = ? AND la_timestamp > ?')
-    .bind(name.toLowerCase(), since)
-    .first<{ n: number }>();
-  return (row?.n ?? 0) >= config.loginThrottleCount;
-}
+export const isLoginThrottled = (name: string): Effect.Effect<boolean, DatabaseError, Database> =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const since = new Date(Date.now() - config.loginThrottleWindow * 1000).toISOString();
+    const row = yield* db.first<{ n: number }>('SELECT count(*) AS n FROM login_attempt WHERE la_key = ? AND la_timestamp > ?', name.toLowerCase(), since);
+    return Option.match(row, { onNone: () => 0, onSome: (r) => r.n }) >= config.loginThrottleCount;
+  });
 
-export async function recordFailedLogin(db: DB, name: string): Promise<void> {
-  const old = new Date(Date.now() - 86400_000).toISOString();
-  await db.batch([
-    db.prepare('INSERT INTO login_attempt (la_key, la_timestamp) VALUES (?, ?)').bind(name.toLowerCase(), nowIso()),
-    db.prepare('DELETE FROM login_attempt WHERE la_timestamp < ?').bind(old),
-  ]);
-}
+export const recordFailedLogin = (name: string): Effect.Effect<void, DatabaseError, Database> =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const old = new Date(Date.now() - 86400_000).toISOString();
+    yield* db.batch([
+      db.prepare('INSERT INTO login_attempt (la_key, la_timestamp) VALUES (?, ?)', name.toLowerCase(), nowIso()),
+      db.prepare('DELETE FROM login_attempt WHERE la_timestamp < ?', old),
+    ]);
+  });
 
-export async function clearFailedLogins(db: DB, name: string): Promise<void> {
-  await db.prepare('DELETE FROM login_attempt WHERE la_key = ?').bind(name.toLowerCase()).run();
-}
+export const clearFailedLogins = (name: string): Effect.Effect<void, DatabaseError, Database> =>
+  Effect.flatMap(Effect.service(Database), (db) => db.run('DELETE FROM login_attempt WHERE la_key = ?', name.toLowerCase())).pipe(Effect.asVoid);

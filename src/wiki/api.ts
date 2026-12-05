@@ -12,6 +12,7 @@
 import type { APIContext, AstroGlobal } from 'astro';
 import { performEdit, pst, render } from './actions';
 import { checkCsrf, destroySession } from './auth';
+import { runWiki } from './services/runtime';
 import { config } from './config';
 import { makeContext, type Ctx } from './context';
 import { getActorByName, getActiveBlock, getPage, getPageById, getRevision, pagesExist, type PageRow } from './db';
@@ -814,7 +815,7 @@ async function actionClientLogin(api: Api): Promise<Json> {
 async function actionLogout(api: Api): Promise<Json> {
   mustPost(api, 'logout');
   checkToken(api);
-  await destroySession(api.ctx.db, api.ctx.astro.cookies);
+  await runWiki(destroySession(api.ctx.astro.cookies));
   return {};
 }
 
