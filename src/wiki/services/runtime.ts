@@ -4,8 +4,9 @@
  * The bindings are the same for every request an isolate serves, so the services are built once
  * per isolate. Request-specific values (the user, the request) are passed to effects as arguments.
  *
- * `runWiki` is the bridge for code that is still Promise-based: it runs an effect and returns a
- * Promise, rejecting on failure as the old code threw. It goes away once the callers are effects.
+ * `runWiki` runs an effect for one of Astro's entry points, which are Promise-based: the
+ * middleware, page dispatch (dispatch.ts), api.php (api.ts) and file serving (files.ts). Everything
+ * below them is effects.
  */
 import { env } from 'cloudflare:workers';
 import { type Effect, ManagedRuntime } from 'effect';
