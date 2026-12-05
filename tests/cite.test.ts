@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parse } from '../src/wiki/parser';
+import { parse } from './support/render';
 import { Title } from '../src/wiki/title';
 
 const render = async (text: string) => (await parse(text, { title: Title.newFromText('Cite test')!, linkExists: async () => new Set() })).html;

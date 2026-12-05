@@ -1,6 +1,10 @@
+import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
-import { parse } from '../src/wiki/parser';
-import { buildTree, evaluateExpression, formatDate, serialize, substituteTemplates, type TemplateSource } from '../src/wiki/preprocessor';
+import * as Parser from '../src/wiki/parser';
+import { buildTree, evaluateExpression, formatDate, serialize, type TemplateSource } from '../src/wiki/preprocessor';
+import { parse, substituteTemplates } from './support/render';
+import { emptyRenderData, RenderData, type RenderDataShape } from '../src/wiki/renderdata';
+import { DatabaseError } from '../src/wiki/services/errors';
 import { Title } from '../src/wiki/title';
 
 const title = Title.newFromText('Test page')!;
@@ -253,5 +257,37 @@ describe('subst on save', () => {
   it('leaves nowiki, comments and includeonly alone', async () => {
     const src = '<nowiki>{{subst:Echo|x}}</nowiki> <!-- {{subst:Echo|y}} --> <includeonly>{{subst:Echo|z}}</includeonly>';
     expect(await subst(src)).toBe(src);
+  });
+});
+
+describe('loading and errors', () => {
+  it('leaves the source as it was when substitution hits a limit', async () => {
+    const { fetchTemplates } = wiki({ 'Template:Echo': '{{{1}}}' });
+    const deep = '{{Echo|'.repeat(250) + '{{subst:Echo|x}}' + '}}'.repeat(250);
+    expect(await substituteTemplates(deep, { title, now, fetchTemplates })).toBe(deep);
+  });
+
+  it('loads templates whose name is computed, then expands again', async () => {
+    const { render, fetched } = wiki({ 'Template:Echo': '{{{1}}}', 'Template:Hello': 'hi {{Inner}}', 'Template:Inner': 'there' });
+    fetched.length = 0;
+    expect(inline(await render('{{ {{Echo|Hello}} }} {{#ifexist: Template:Inner | yes | no }}'))).toBe('hi there yes');
+    // The named one first, then the computed one, then what that one names.
+    expect(fetched).toEqual([['Template:Echo'], ['Template:Hello'], ['Template:Inner']]);
+  });
+
+  it('shows expression errors from inside a parser function', async () => {
+    const { render } = wiki({});
+    expect(inline(await render('{{#ifexpr: 1/0 | a | b }}'))).toContain('Division by zero.');
+    expect(inline(await render('{{#if: x | {{#expr: 1/0 }} }}'))).toContain('Division by zero.');
+  });
+
+  it('fails with the database error when pages cannot be loaded', async () => {
+    const failing: RenderDataShape = {
+      ...emptyRenderData,
+      templates: () => Effect.fail(new DatabaseError({ operation: 'all', cause: new Error('D1 is down') })),
+    };
+    const exit = await Effect.runPromiseExit(Parser.parse('{{Hello}}', { title, now }).pipe(Effect.provideService(RenderData, failing)));
+    expect(exit._tag).toBe('Failure');
+    expect(String(exit)).toContain('DatabaseError');
   });
 });

@@ -11,27 +11,24 @@ import { escapeAttr, escapeHtml, stripTags } from './html';
 import { sanitizeAttributes, sanitizeHtml } from './sanitizer';
 import { anchorEncode, decodeHtmlEntities, NS, Title } from './title';
 import { formatTime } from './time';
-import { preprocess, type TemplateSource } from './preprocessor';
+import { Effect } from 'effect';
+import { preprocess } from './preprocessor';
+import { RenderData } from './renderdata';
+import type { DatabaseError } from './services/errors';
 import { HEADING_RE, markSectionHeadings } from './sections';
 import { doCite } from './cite';
-import { parseImageOptions, renderImage, renderMediaLink, type FileInfo, type ImageOptions } from './media';
+import { parseImageOptions, renderImage, renderMediaLink, type ImageOptions } from './media';
 
 export { HEADING_RE };
 
 export interface ParseOptions {
   /** The page being rendered. */
   title: Title;
-  /** Given titles, return the keys (Title.key) of those that exist. */
-  linkExists?: (titles: Title[]) => Promise<Set<string>>;
   /** Show [edit] links next to headings (current revision only). */
   editSections?: boolean;
   now?: Date;
-  /** Load pages for transclusion: the latest wikitext, keyed by Title.key, null if missing. */
-  fetchTemplates?: (titles: Title[]) => Promise<Map<string, TemplateSource | null>>;
   /** Origin used by {{fullurl:}} and {{SERVER}}. */
   server?: string;
-  /** Look up uploaded files by DB key (no namespace); missing files are left out. */
-  fileInfo?: (names: string[]) => Promise<Map<string, FileInfo>>;
 }
 
 export interface Heading {
@@ -69,13 +66,39 @@ const MARK = '\u007f';
 const MARK_RE = /\u007f([MBT])(\d+)\u007f/g;
 
 const BEHAVIOR_SWITCHES = [
-  'NOTOC', 'FORCETOC', 'TOC', 'NOEDITSECTION', 'NEWSECTIONLINK', 'NONEWSECTIONLINK', 'NOGALLERY',
-  'HIDDENCAT', 'NOCONTENTCONVERT', 'NOCC', 'NOTITLECONVERT', 'NOTC', 'INDEX', 'NOINDEX',
-  'STATICREDIRECT', 'DISAMBIG', 'EXPECTUNUSEDCATEGORY',
+  'NOTOC',
+  'FORCETOC',
+  'TOC',
+  'NOEDITSECTION',
+  'NEWSECTIONLINK',
+  'NONEWSECTIONLINK',
+  'NOGALLERY',
+  'HIDDENCAT',
+  'NOCONTENTCONVERT',
+  'NOCC',
+  'NOTITLECONVERT',
+  'NOTC',
+  'INDEX',
+  'NOINDEX',
+  'STATICREDIRECT',
+  'DISAMBIG',
+  'EXPECTUNUSEDCATEGORY',
 ];
 
 /** Behaviour switches stored as page properties (MediaWiki's page_props). */
-const PAGE_PROP_SWITCHES = new Set(['HIDDENCAT', 'NOINDEX', 'INDEX', 'NEWSECTIONLINK', 'NONEWSECTIONLINK', 'NOTOC', 'NOEDITSECTION', 'NOGALLERY', 'DISAMBIG', 'EXPECTUNUSEDCATEGORY', 'STATICREDIRECT']);
+const PAGE_PROP_SWITCHES = new Set([
+  'HIDDENCAT',
+  'NOINDEX',
+  'INDEX',
+  'NEWSECTIONLINK',
+  'NONEWSECTIONLINK',
+  'NOTOC',
+  'NOEDITSECTION',
+  'NOGALLERY',
+  'DISAMBIG',
+  'EXPECTUNUSEDCATEGORY',
+  'STATICREDIRECT',
+]);
 
 const REDIRECT_RE = /^\s*#REDIRECT\s*:?\s*\[\[([^\[\]|\n]+)(?:\|[^\[\]\n]*)?\]\]/i;
 
@@ -135,131 +158,132 @@ class ParserState {
   }
 }
 
-export async function parse(input: string, opts: ParseOptions): Promise<ParseOutput> {
-  const st = new ParserState();
-  const now = opts.now ?? new Date();
-  let text = input.replace(/\u007f/g, '').replace(/\r\n?/g, '\n');
+/**
+ * Parse a page. Transcluded pages, link existence and files come from RenderData, so the caller
+ * decides where they are read from (D1, or memory in tests).
+ */
+export function parse(input: string, opts: ParseOptions): Effect.Effect<ParseOutput, DatabaseError, RenderData> {
+  return Effect.gen(function* () {
+    const st = new ParserState();
+    const now = opts.now ?? new Date();
+    let text = input.replace(/\u007f/g, '').replace(/\r\n?/g, '\n');
 
-  const redirect = getRedirectTarget(text);
-  if (redirect) text = text.replace(REDIRECT_RE, '');
+    const redirect = getRedirectTarget(text);
+    if (redirect) text = text.replace(REDIRECT_RE, '');
 
-  // Number the page's own headings before templates can add more.
-  text = markSectionHeadings(text, (n) => `${MARK}S${n}${MARK}`);
-  const pre = await preprocess(text, {
-    title: opts.title,
-    now,
-    fetchTemplates: opts.fetchTemplates,
-    linkExists: opts.linkExists,
-    server: opts.server,
-  });
-  text = pre.text;
+    // Number the page's own headings before templates can add more.
+    text = markSectionHeadings(text, (n) => `${MARK}S${n}${MARK}`);
+    const pre = yield* preprocess(text, { title: opts.title, now, server: opts.server });
+    const data = yield* RenderData;
+    text = pre.text;
 
-  text = stripExtensionTags(text, st);
-  text = doCite(text, { mark: (html, kind) => st.mark(html, kind), inline: (wikitext) => parseInline(wikitext, st) });
-  text = doMagicWords(text, st);
-  text = sanitizeHtml(text, (tag) => st.mark(tag, 'T'));
-  text = doTables(text, st);
-  const headingMarks: HeadingMark[] = [];
-  text = doHeadings(text, headingMarks);
-  text = doInternalLinks(text, st);
-  // A second pass for [[File:…|…]] whose caption contained links, now turned into markers.
-  if (text.includes('[[')) text = doInternalLinks(text, st, true);
-  text = text.split('\n').map(doQuotes).join('\n');
-  text = doExternalLinks(text, st);
-  // Tag markers must be visible to the block-level pass so it can avoid wrapping them in <p>.
-  text = st.unmark(text, 'T');
-  text = doBlockLevels(text);
+    text = stripExtensionTags(text, st);
+    text = doCite(text, { mark: (html, kind) => st.mark(html, kind), inline: (wikitext) => parseInline(wikitext, st) });
+    text = doMagicWords(text, st);
+    text = sanitizeHtml(text, (tag) => st.mark(tag, 'T'));
+    text = doTables(text, st);
+    const headingMarks: HeadingMark[] = [];
+    text = doHeadings(text, headingMarks);
+    text = doInternalLinks(text, st);
+    // A second pass for [[File:…|…]] whose caption contained links, now turned into markers.
+    if (text.includes('[[')) text = doInternalLinks(text, st, true);
+    text = text.split('\n').map(doQuotes).join('\n');
+    text = doExternalLinks(text, st);
+    // Tag markers must be visible to the block-level pass so it can avoid wrapping them in <p>.
+    text = st.unmark(text, 'T');
+    text = doBlockLevels(text);
 
-  // Headings, TOC and edit section links.
-  const headings: Heading[] = [];
-  const usedAnchors = new Map<string, number>();
-  const counters: number[] = [];
-  const levelStack: number[] = [];
-  headingMarks.forEach((hm) => {
-    const re = new RegExp(`${escapeRegex(hm.open)}([\\s\\S]*?)${escapeRegex(hm.close)}`);
-    const m = re.exec(text);
-    if (!m) return;
-    const inner = st.unmark(m[1]).trim();
-    const plain = decodeHtmlEntities(stripTags(inner)).trim();
-    let anchor = anchorEncode(plain) || 'section';
-    const seen = usedAnchors.get(anchor.toLowerCase()) ?? 0;
-    usedAnchors.set(anchor.toLowerCase(), seen + 1);
-    if (seen) anchor = `${anchor}_${seen + 1}`;
+    // Headings, TOC and edit section links.
+    const headings: Heading[] = [];
+    const usedAnchors = new Map<string, number>();
+    const counters: number[] = [];
+    const levelStack: number[] = [];
+    headingMarks.forEach((hm) => {
+      const re = new RegExp(`${escapeRegex(hm.open)}([\\s\\S]*?)${escapeRegex(hm.close)}`);
+      const m = re.exec(text);
+      if (!m) return;
+      const inner = st.unmark(m[1]).trim();
+      const plain = decodeHtmlEntities(stripTags(inner)).trim();
+      let anchor = anchorEncode(plain) || 'section';
+      const seen = usedAnchors.get(anchor.toLowerCase()) ?? 0;
+      usedAnchors.set(anchor.toLowerCase(), seen + 1);
+      if (seen) anchor = `${anchor}_${seen + 1}`;
 
-    // TOC numbering: nest by relative heading level, like MediaWiki.
-    while (levelStack.length && levelStack[levelStack.length - 1] > hm.level) {
-      levelStack.pop();
-      counters.pop();
-    }
-    if (levelStack.length && levelStack[levelStack.length - 1] === hm.level) {
-      counters[counters.length - 1]++;
-    } else {
-      levelStack.push(hm.level);
-      counters.push(1);
-    }
-    const number = counters.join('.');
-    headings.push({ level: hm.level, index: hm.section, anchor, text: plain, number });
+      // TOC numbering: nest by relative heading level, like MediaWiki.
+      while (levelStack.length && levelStack[levelStack.length - 1] > hm.level) {
+        levelStack.pop();
+        counters.pop();
+      }
+      if (levelStack.length && levelStack[levelStack.length - 1] === hm.level) {
+        counters[counters.length - 1]++;
+      } else {
+        levelStack.push(hm.level);
+        counters.push(1);
+      }
+      const number = counters.join('.');
+      headings.push({ level: hm.level, index: hm.section, anchor, text: plain, number });
 
-    const editLink =
-      opts.editSections !== false && !st.flags.has('NOEDITSECTION') && hm.section !== null
-        ? `<span class="mw-editsection"><span class="mw-editsection-bracket">[</span><a href="${escapeAttr(
-            opts.title.url({ action: 'edit', section: hm.section }),
-          )}" title="Edit section: ${escapeAttr(plain)}">edit</a><span class="mw-editsection-bracket">]</span></span>`
-        : '';
-    const html = `<div class="mw-heading mw-heading${hm.level}"><h${hm.level} id="${escapeAttr(anchor)}">${inner}</h${hm.level}>${editLink}</div>`;
-    text = text.slice(0, m.index) + html + text.slice(m.index + m[0].length);
-  });
-
-  const tocMarker = `${MARK}TOC${MARK}`;
-  const wantToc = !st.flags.has('NOTOC') && (headings.length >= 4 || st.flags.has('FORCETOC') || (st.flags.has('TOC') && headings.length > 0));
-  if (wantToc) {
-    const toc = buildToc(headings);
-    if (text.includes(tocMarker)) {
-      text = text.replace(tocMarker, toc);
-    } else {
-      const first = text.indexOf('<div class="mw-heading');
-      text = first === -1 ? text + toc : text.slice(0, first) + toc + text.slice(first);
-    }
-  }
-  text = text.split(tocMarker).join('');
-  // A __TOC__ on its own line leaves an empty paragraph behind.
-  text = text.replace(/<p>\s*<\/p>\n?/g, '');
-
-  // Resolve link existence (blue vs. red links) in one batch.
-  const internal = st.links.filter((l) => l.kind === 'internal' && l.title).map((l) => l.title!);
-  const toCheck = internal.filter((t) => t.ns >= 0);
-  const existing = opts.linkExists && toCheck.length ? await opts.linkExists(dedupeTitles(toCheck)) : new Set<string>();
-
-  text = st.unmark(text);
-  if (st.media.length) {
-    const names = [...new Set(st.media.map((m) => m.title.dbKey))];
-    const files = opts.fileInfo ? await opts.fileInfo(names) : new Map<string, FileInfo>();
-    text = text.replace(/\u007fF(\d+)\u007f/g, (_, n) => {
-      const use = st.media[Number(n)];
-      const file = files.get(use.title.dbKey) ?? null;
-      if (use.kind === 'media') return renderMediaLink(use.title, file, use.captionHtml);
-      return renderImage({ title: use.title, file, options: use.options!, captionHtml: use.captionHtml, captionText: use.captionText, link: use.link });
+      const editLink =
+        opts.editSections !== false && !st.flags.has('NOEDITSECTION') && hm.section !== null
+          ? `<span class="mw-editsection"><span class="mw-editsection-bracket">[</span><a href="${escapeAttr(
+              opts.title.url({ action: 'edit', section: hm.section }),
+            )}" title="Edit section: ${escapeAttr(plain)}">edit</a><span class="mw-editsection-bracket">]</span></span>`
+          : '';
+      const html = `<div class="mw-heading mw-heading${hm.level}"><h${hm.level} id="${escapeAttr(anchor)}">${inner}</h${hm.level}>${editLink}</div>`;
+      text = text.slice(0, m.index) + html + text.slice(m.index + m[0].length);
     });
-  }
-  text = text.replace(/\u007fL(\d+)\u007f/g, (_, n) => linkOpenTag(st.links[Number(n)], existing, opts.title));
-  text = text.replace(/\u007fLC\u007f/g, '</a>').replace(/\u007f[^\u007f]*\u007f/g, '');
 
-  return {
-    html: text.trim(),
-    categories: st.categories,
-    categorySortKeys: st.categorySortKeys,
-    properties: {
-      ...pre.properties,
-      ...Object.fromEntries([...st.flags].filter((f) => PAGE_PROP_SWITCHES.has(f)).map((f) => [f.toLowerCase(), ''])),
-    },
-    redirect,
-    headings,
-    links: dedupeTitles([...internal, ...pre.existenceLinks]),
-    cacheExpiry: pre.volatile ? 3600 : null,
-    templates: pre.templates,
-    warnings: pre.warnings,
-    images: [...new Set(st.media.map((m) => m.title.dbKey))],
-  };
+    const tocMarker = `${MARK}TOC${MARK}`;
+    const wantToc = !st.flags.has('NOTOC') && (headings.length >= 4 || st.flags.has('FORCETOC') || (st.flags.has('TOC') && headings.length > 0));
+    if (wantToc) {
+      const toc = buildToc(headings);
+      if (text.includes(tocMarker)) {
+        text = text.replace(tocMarker, toc);
+      } else {
+        const first = text.indexOf('<div class="mw-heading');
+        text = first === -1 ? text + toc : text.slice(0, first) + toc + text.slice(first);
+      }
+    }
+    text = text.split(tocMarker).join('');
+    // A __TOC__ on its own line leaves an empty paragraph behind.
+    text = text.replace(/<p>\s*<\/p>\n?/g, '');
+
+    // Resolve link existence (blue vs. red links) in one batch.
+    const internal = st.links.filter((l) => l.kind === 'internal' && l.title).map((l) => l.title!);
+    const toCheck = internal.filter((t) => t.ns >= 0);
+    const existing = toCheck.length ? yield* data.exists(dedupeTitles(toCheck)) : new Set<string>();
+
+    text = st.unmark(text);
+    if (st.media.length) {
+      const names = [...new Set(st.media.map((m) => m.title.dbKey))];
+      const files = yield* data.files(names);
+      text = text.replace(/\u007fF(\d+)\u007f/g, (_, n) => {
+        const use = st.media[Number(n)];
+        const file = files.get(use.title.dbKey) ?? null;
+        if (use.kind === 'media') return renderMediaLink(use.title, file, use.captionHtml);
+        return renderImage({ title: use.title, file, options: use.options!, captionHtml: use.captionHtml, captionText: use.captionText, link: use.link });
+      });
+    }
+    text = text.replace(/\u007fL(\d+)\u007f/g, (_, n) => linkOpenTag(st.links[Number(n)], existing, opts.title));
+    text = text.replace(/\u007fLC\u007f/g, '</a>').replace(/\u007f[^\u007f]*\u007f/g, '');
+
+    return {
+      html: text.trim(),
+      categories: st.categories,
+      categorySortKeys: st.categorySortKeys,
+      properties: {
+        ...pre.properties,
+        ...Object.fromEntries([...st.flags].filter((f) => PAGE_PROP_SWITCHES.has(f)).map((f) => [f.toLowerCase(), ''])),
+      },
+      redirect,
+      headings,
+      links: dedupeTitles([...internal, ...pre.existenceLinks]),
+      cacheExpiry: pre.volatile ? 3600 : null,
+      templates: pre.templates,
+      warnings: pre.warnings,
+      images: [...new Set(st.media.map((m) => m.title.dbKey))],
+    };
+  });
 }
 
 function dedupeTitles(titles: Title[]): Title[] {
@@ -272,7 +296,7 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function linkOpenTag(link: LinkRecord, existing: Set<string>, current: Title): string {
+function linkOpenTag(link: LinkRecord, existing: ReadonlySet<string>, current: Title): string {
   if (!link) return '<a>';
   switch (link.kind) {
     case 'anchor':
@@ -286,9 +310,7 @@ function linkOpenTag(link: LinkRecord, existing: Set<string>, current: Title): s
       if (t.equals(current) && !t.fragment) return '<a class="mw-selflink selflink">';
       const exists = t.isSpecial || existing.has(t.key);
       if (exists) return `<a href="${escapeAttr(t.url())}" title="${escapeAttr(t.prefixedText)}">`;
-      return `<a href="${escapeAttr(t.url({ action: 'edit', redlink: 1 }))}" class="new" title="${escapeAttr(
-        t.prefixedText + ' (page does not exist)',
-      )}">`;
+      return `<a href="${escapeAttr(t.url({ action: 'edit', redlink: 1 }))}" class="new" title="${escapeAttr(t.prefixedText + ' (page does not exist)')}">`;
     }
   }
 }
@@ -297,9 +319,7 @@ function linkOpenTag(link: LinkRecord, existing: Set<string>, current: Title): s
 function stripExtensionTags(text: string, st: ParserState): string {
   text = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
   text = text.replace(/<nowiki\s*\/>/gi, '');
-  text = text.replace(/<nowiki(?:\s[^>]*)?>([\s\S]*?)(?:<\/nowiki>|$)/gi, (_, inner: string) =>
-    st.mark(escapeHtml(decodeHtmlEntities(inner))),
-  );
+  text = text.replace(/<nowiki(?:\s[^>]*)?>([\s\S]*?)(?:<\/nowiki>|$)/gi, (_, inner: string) => st.mark(escapeHtml(decodeHtmlEntities(inner))));
   text = text.replace(/<pre(\s[^>]*)?>([\s\S]*?)(?:<\/pre>|$)/gi, (_, attrs: string | undefined, inner: string) =>
     st.mark(`<pre${sanitizeAttributes(attrs ?? '', 'pre')}>${escapeHtml(inner.replace(/^\n/, ''))}</pre>`, 'B'),
   );
@@ -479,7 +499,9 @@ function doHeadings(text: string, marks: HeadingMark[]): string {
 
 /** Plain text of parsed inline HTML (markers resolved and removed), for alt and title attributes. */
 function plainText(html: string, st: ParserState): string {
-  return decodeHtmlEntities(stripTags(st.unmark(html).replace(/\u007f[^\u007f]*\u007f/g, ''))).replace(/\s+/g, ' ').trim();
+  return decodeHtmlEntities(stripTags(st.unmark(html).replace(/\u007f[^\u007f]*\u007f/g, '')))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** [[File:Name|options|caption]] → a marker resolved once the file's size is known. */
@@ -652,24 +674,59 @@ export function doQuotes(line: string): string {
     }
     const len = r.length;
     if (len === 2) {
-      if (state === 'i') { output += '</i>'; state = ''; }
-      else if (state === 'bi') { output += '</i>'; state = 'b'; }
-      else if (state === 'ib') { output += '</b></i><b>'; state = 'b'; }
-      else if (state === 'both') { output += `<b><i>${buffer}</i>`; state = 'b'; }
-      else { output += '<i>'; state += 'i'; }
+      if (state === 'i') {
+        output += '</i>';
+        state = '';
+      } else if (state === 'bi') {
+        output += '</i>';
+        state = 'b';
+      } else if (state === 'ib') {
+        output += '</b></i><b>';
+        state = 'b';
+      } else if (state === 'both') {
+        output += `<b><i>${buffer}</i>`;
+        state = 'b';
+      } else {
+        output += '<i>';
+        state += 'i';
+      }
     } else if (len === 3) {
-      if (state === 'b') { output += '</b>'; state = ''; }
-      else if (state === 'bi') { output += '</i></b><i>'; state = 'i'; }
-      else if (state === 'ib') { output += '</b>'; state = 'i'; }
-      else if (state === 'both') { output += `<i><b>${buffer}</b>`; state = 'i'; }
-      else { output += '<b>'; state += 'b'; }
+      if (state === 'b') {
+        output += '</b>';
+        state = '';
+      } else if (state === 'bi') {
+        output += '</i></b><i>';
+        state = 'i';
+      } else if (state === 'ib') {
+        output += '</b>';
+        state = 'i';
+      } else if (state === 'both') {
+        output += `<i><b>${buffer}</b>`;
+        state = 'i';
+      } else {
+        output += '<b>';
+        state += 'b';
+      }
     } else if (len === 5) {
-      if (state === 'b') { output += '</b><i>'; state = 'i'; }
-      else if (state === 'i') { output += '</i><b>'; state = 'b'; }
-      else if (state === 'bi') { output += '</i></b>'; state = ''; }
-      else if (state === 'ib') { output += '</b></i>'; state = ''; }
-      else if (state === 'both') { output += `<i><b>${buffer}</b></i>`; state = ''; }
-      else { buffer = ''; state = 'both'; }
+      if (state === 'b') {
+        output += '</b><i>';
+        state = 'i';
+      } else if (state === 'i') {
+        output += '</i><b>';
+        state = 'b';
+      } else if (state === 'bi') {
+        output += '</i></b>';
+        state = '';
+      } else if (state === 'ib') {
+        output += '</b></i>';
+        state = '';
+      } else if (state === 'both') {
+        output += `<i><b>${buffer}</b></i>`;
+        state = '';
+      } else {
+        buffer = '';
+        state = 'both';
+      }
     }
   }
   if (state === 'b' || state === 'ib') output += '</b>';
@@ -680,7 +737,8 @@ export function doQuotes(line: string): string {
 }
 
 const OPEN_MATCH = /(?:<table|<h1|<h2|<h3|<h4|<h5|<h6|<pre|<tr|<p[\s>]|<ul|<ol|<dl|<li|<\/tr|<\/td|<\/th|<div)/i;
-const CLOSE_MATCH = /(?:<\/table|<\/h1|<\/h2|<\/h3|<\/h4|<\/h5|<\/h6|<td|<th|<\/?blockquote|<\/div|<hr|<\/pre|<\/p>|<\/ul|<\/ol|<\/dl|<\/?center|\u007fH\d+[OC]\u007f|\u007fTOC\u007f|\u007fB\d+\u007f)/i;
+const CLOSE_MATCH =
+  /(?:<\/table|<\/h1|<\/h2|<\/h3|<\/h4|<\/h5|<\/h6|<td|<th|<\/?blockquote|<\/div|<hr|<\/pre|<\/p>|<\/ul|<\/ol|<\/dl|<\/?center|\u007fH\d+[OC]\u007f|\u007fTOC\u007f|\u007fB\d+\u007f)/i;
 
 /** Lists, definition lists, indentation, <pre> by leading space, <hr>, and paragraphs. */
 function doBlockLevels(text: string): string {
@@ -841,24 +899,24 @@ export function preSaveTransform(text: string, userName: string, isAnon: boolean
   text = text.replace(/\r\n?/g, '\n').replace(/[ \t\n]+$/, '');
   // Leave signatures inside <nowiki>/<pre> alone.
   const parts = text.split(/(<nowiki>[\s\S]*?<\/nowiki>|<pre[\s\S]*?<\/pre>|<!--[\s\S]*?-->)/i);
-  const sigName = isAnon
-    ? `[[Special:Contributions/${userName}|${userName}]]`
-    : `[[User:${userName}|${userName}]] ([[User talk:${userName}|talk]])`;
+  const sigName = isAnon ? `[[Special:Contributions/${userName}|${userName}]]` : `[[User:${userName}|${userName}]] ([[User talk:${userName}|talk]])`;
   const ts = formatTime(now.toISOString()) + ' (UTC)';
   return parts
     .map((p, i) => {
       if (i % 2 === 1) return p;
-      return p
-        .replace(/~~~~~/g, ts)
-        .replace(/~~~~/g, `${sigName} ${ts}`)
-        .replace(/~~~/g, sigName)
-        // Pipe trick: [[Foo (bar)|]] → [[Foo (bar)|Foo]], [[Help:Foo|]] → [[Help:Foo|Foo]]
-        .replace(/\[\[([^\[\]|\n]+)\|\]\]/g, (_, target: string) => {
-          let label = target.replace(/^:/, '');
-          label = label.replace(/^[^:]*:/, (m) => (Title.newFromText(m + 'X')?.ns ? '' : m));
-          label = label.replace(/\s*\([^()]*\)\s*$/, '').replace(/,.*$/, '');
-          return `[[${target}|${label.trim()}]]`;
-        });
+      return (
+        p
+          .replace(/~~~~~/g, ts)
+          .replace(/~~~~/g, `${sigName} ${ts}`)
+          .replace(/~~~/g, sigName)
+          // Pipe trick: [[Foo (bar)|]] → [[Foo (bar)|Foo]], [[Help:Foo|]] → [[Help:Foo|Foo]]
+          .replace(/\[\[([^\[\]|\n]+)\|\]\]/g, (_, target: string) => {
+            let label = target.replace(/^:/, '');
+            label = label.replace(/^[^:]*:/, (m) => (Title.newFromText(m + 'X')?.ns ? '' : m));
+            label = label.replace(/\s*\([^()]*\)\s*$/, '').replace(/,.*$/, '');
+            return `[[${target}|${label.trim()}]]`;
+          })
+      );
     })
     .join('');
 }

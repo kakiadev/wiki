@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sniffImage, svgProblem } from '../src/wiki/mediainfo';
 import { displaySize, parseImageOptions, type FileInfo } from '../src/wiki/media';
-import { parse } from '../src/wiki/parser';
+import { parse } from './support/render';
 import { Title } from '../src/wiki/title';
 
 const bytes = (...parts: (number[] | string)[]) =>

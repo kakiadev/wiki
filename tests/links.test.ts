@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linkDataFromParse } from '../src/wiki/links';
-import { parse } from '../src/wiki/parser';
+import { parse } from './support/render';
 import { Title } from '../src/wiki/title';
 
 describe('link data for the link tables', () => {

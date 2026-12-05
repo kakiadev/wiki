@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parse, preSaveTransform, doQuotes, getRedirectTarget } from '../src/wiki/parser';
+import { preSaveTransform, doQuotes, getRedirectTarget } from '../src/wiki/parser';
+import { parse } from './support/render';
 import { getSection, replaceSection, sectionCount } from '../src/wiki/sections';
 import { Title } from '../src/wiki/title';
 

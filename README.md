@@ -351,6 +351,7 @@ migrations/               D1 schema (MediaWiki-style tables)
 src/wiki/config.ts        LocalSettings equivalent
 src/wiki/preprocessor.ts  templates, parameters, parser functions, subst
 src/wiki/parser.ts        wikitext → HTML
+src/wiki/renderdata.ts    what rendering reads (templates, existence, files); renderdata.live.ts reads D1
 src/wiki/cite.ts          <ref> and <references /> (Cite)
 src/wiki/media.ts         [[File:…]] options, sizes and HTML (mediainfo.ts: file type sniffing, SVG checks)
 src/wiki/files.ts         uploads, R2 storage, serving and thumbnails, file pages

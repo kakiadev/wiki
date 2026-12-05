@@ -9,9 +9,18 @@
  *    caller's frame, only when the template uses them.
  *  - <noinclude>, <includeonly> and <onlyinclude> behave as in MediaWiki.
  *  - {{subst:…}} is expanded by the pre-save transform (one level, like MediaWiki).
+ *
+ * Expansion itself is synchronous: it is pure CPU work, and running every template call as an
+ * effect made pages twice as slow to render. The pages it needs come from RenderData, loaded in
+ * batches by an effect that drives it (see `Preprocessor.run`): first everything the page uses by
+ * name, then, if expansion asked for something unknown (a template whose name was computed, an
+ * {{#ifexist:}}), that too, and expansion runs again.
  */
+import { Effect } from 'effect';
 import { config } from './config';
 import { stripTags } from './html';
+import { RenderData } from './renderdata';
+import type { DatabaseError } from './services/errors';
 import { anchorEncode, decodeHtmlEntities, NAMESPACE_NAMES, namespaceFromName, NS, Title, wfUrlencode } from './title';
 
 // ---- the tree -------------------------------------------------------------------------------
@@ -111,7 +120,7 @@ export function buildTree(text: string, mode: TreeMode): PNode[] {
     // Only the <onlyinclude> parts are transcluded.
     const pieces: string[] = [];
     const re = /<onlyinclude>([\s\S]*?)(?:<\/onlyinclude>|$)/gi;
-    for (let m; (m = re.exec(text)); ) pieces.push(m[1]);
+    for (let m; (m = re.exec(text));) pieces.push(m[1]);
     text = pieces.join('');
   }
 
@@ -313,10 +322,6 @@ export interface PreprocessOptions {
   /** The page being rendered. */
   title: Title;
   now: Date;
-  /** Load the current wikitext of pages, keyed by Title.key (null: no such page). */
-  fetchTemplates?: (titles: Title[]) => Promise<Map<string, TemplateSource | null>>;
-  /** For {{#ifexist:}}: return the keys of the titles that exist. */
-  linkExists?: (titles: Title[]) => Promise<Set<string>>;
   /** Origin for {{fullurl:}} and {{SERVER}}, e.g. "https://wiki.example". */
   server?: string;
 }
@@ -368,9 +373,9 @@ interface Frame {
 /** Arguments of a parser function, expanded on demand. */
 interface FnArg {
   /** The whole argument, "a=b" included, untrimmed. */
-  full(): Promise<string>;
+  full(): string;
   /** "name = value" split, trimmed; name is null for an unnamed argument. */
-  split(): Promise<{ name: string | null; value: string }>;
+  split(): { name: string | null; value: string };
 }
 
 class ExpansionError extends Error {}
@@ -380,74 +385,151 @@ class SubstAbort extends Error {}
 const SUBST_RE = /^\s*(safesubst|subst)\s*:/i;
 
 export class Preprocessor {
+  // Kept across runs: what has been loaded.
   private cache = new Map<string, TemplateSource | null>();
+  private exists = new Map<string, boolean>();
   private trees = new Map<string, PNode[]>();
+  private scanned = new WeakSet<PNode[]>();
+  private loadWarnings = new Set<string>();
+  // Asked for during this run but not loaded yet.
+  private missingTemplates = new Map<string, Title>();
+  private missingExists = new Map<string, Title>();
+  // The state of one run.
   private used = new Map<string, Title>();
-  private prefetched = new WeakSet<PNode[]>();
   private expensive = 0;
   private expansions = 0;
   private includeSize = 0;
   private expandDepth = 0;
-  readonly warnings = new Set<string>();
-  readonly properties: Record<string, string> = {};
-  readonly existenceLinks = new Map<string, Title>();
+  warnings = new Set<string>();
+  properties: Record<string, string> = {};
+  existenceLinks = new Map<string, Title>();
   volatile = false;
 
   constructor(readonly opts: PreprocessOptions) {}
 
   /** Expand a page's wikitext for viewing. */
-  async expandPage(text: string): Promise<PreprocessResult> {
+  expandPage(text: string): Effect.Effect<PreprocessResult, DatabaseError, RenderData> {
     const tree = buildTree(text, 'view');
-    const frame: Frame = { title: null, args: new Map(), depth: 0, parent: null };
-    await this.prefetch(tree);
-    const out = await this.expand(tree, frame, 'full');
-    return {
-      text: out,
-      properties: this.properties,
-      existenceLinks: [...this.existenceLinks.values()],
-      volatile: this.volatile,
-      templates: [...this.used.values()], warnings: [...this.warnings] };
+    return this.run(tree, () => {
+      const frame: Frame = { title: null, args: new Map(), depth: 0, parent: null };
+      const out = this.expand(tree, frame, 'full');
+      return {
+        text: out,
+        properties: this.properties,
+        existenceLinks: [...this.existenceLinks.values()],
+        volatile: this.volatile,
+        templates: [...this.used.values()],
+        warnings: [...this.loadWarnings, ...this.warnings],
+      };
+    });
   }
 
   /** Expand only {{subst:…}} calls, leaving the rest of the source as it was. */
-  async substitute(text: string): Promise<string> {
+  substitute(text: string): Effect.Effect<string, DatabaseError, RenderData> {
     const tree = buildTree(text, 'pst');
-    const frame: Frame = { title: null, args: new Map(), depth: 0, parent: null };
-    await this.prefetch(tree);
-    try {
-      return await this.expand(tree, frame, 'subst');
-    } catch (e) {
-      if (e instanceof SubstAbort) return text;
-      throw e;
-    }
+    return this.run(tree, () => {
+      const frame: Frame = { title: null, args: new Map(), depth: 0, parent: null };
+      try {
+        return this.expand(tree, frame, 'subst');
+      } catch (e) {
+        if (e instanceof SubstAbort) return text;
+        throw e;
+      }
+    });
+  }
+
+  /**
+   * Load what `tree` uses, then expand it with `body`. If the expansion needed pages that were
+   * not loaded, load them and expand again: each run loads something new, so this ends.
+   */
+  private run<A>(tree: PNode[], body: () => A): Effect.Effect<A, DatabaseError, RenderData> {
+    return Effect.gen({ self: this }, function* () {
+      yield* this.loadUsedBy([tree]);
+      for (;;) {
+        this.reset();
+        const out = body();
+        if (!this.missingTemplates.size && !this.missingExists.size) return out;
+        yield* this.loadMissing();
+      }
+    });
+  }
+
+  private reset(): void {
+    this.missingTemplates.clear();
+    this.missingExists.clear();
+    this.used = new Map();
+    this.expensive = this.expansions = this.includeSize = this.expandDepth = 0;
+    this.warnings = new Set();
+    this.properties = {};
+    this.existenceLinks = new Map();
+    this.volatile = false;
   }
 
   // -- templates ------------------------------------------------------------------------------
 
-  private async getTemplate(t: Title): Promise<TemplateSource | null> {
-    if (!this.cache.has(t.key)) await this.fetch([t]);
-    return this.cache.get(t.key) ?? null;
+  private getTemplate(t: Title): TemplateSource | null {
+    if (this.cache.has(t.key)) return this.cache.get(t.key) ?? null;
+    this.missingTemplates.set(t.key, t);
+    return null;
   }
 
-  private async fetch(titles: Title[]): Promise<void> {
-    const wanted = titles.filter((t) => !this.cache.has(t.key));
-    if (!wanted.length) return;
-    const room = MAX_TEMPLATES - this.cache.size;
-    const batch = wanted.slice(0, Math.max(0, room));
-    for (const t of wanted.slice(batch.length)) this.cache.set(t.key, null);
-    if (batch.length < wanted.length) this.warnings.add('This page transcludes too many pages; some were left out.');
-    if (!batch.length) return;
-    const found = this.opts.fetchTemplates ? await this.opts.fetchTemplates(batch) : new Map<string, TemplateSource | null>();
-    for (const t of batch) {
-      const src = found.get(t.key) ?? null;
-      this.cache.set(t.key, src ? { title: src.title, text: src.text.replace(/\u007f/g, '').replace(/\r\n?/g, '\n') } : null);
-    }
+  /** Load pages' text into the cache. */
+  private load(titles: Title[]): Effect.Effect<void, DatabaseError, RenderData> {
+    return Effect.map(
+      RenderData.use((data) => data.templates(titles)),
+      (found) => {
+        for (const t of titles) {
+          const src = found.get(t.key) ?? null;
+          this.cache.set(t.key, src ? { title: src.title, text: src.text.replace(/\u007f/g, '').replace(/\r\n?/g, '\n') } : null);
+        }
+      },
+    );
   }
 
-  /** Load every template the tree obviously uses in one batch, instead of one query each. */
-  private async prefetch(tree: PNode[]): Promise<void> {
-    if (!this.opts.fetchTemplates || this.prefetched.has(tree)) return;
-    this.prefetched.add(tree);
+  /**
+   * Load every template the trees name, and the templates those name, one batch per level,
+   * instead of one query each. Templates whose name is computed are loaded when asked for.
+   */
+  private loadUsedBy(trees: PNode[][]): Effect.Effect<void, DatabaseError, RenderData> {
+    return Effect.gen({ self: this }, function* () {
+      for (let todo = trees; todo.length;) {
+        const batch = dedupe(todo.flatMap((tree) => this.namedTemplates(tree)))
+          .filter((t) => !this.cache.has(t.key))
+          .slice(0, Math.max(0, MAX_TEMPLATES - this.cache.size));
+        if (!batch.length) return;
+        yield* this.load(batch);
+        todo = batch.flatMap((t) => {
+          const src = this.cache.get(t.key);
+          return src ? [this.tree(src)] : [];
+        });
+      }
+    });
+  }
+
+  /** Load what the last run asked for and did not have. */
+  private loadMissing(): Effect.Effect<void, DatabaseError, RenderData> {
+    return Effect.gen({ self: this }, function* () {
+      const wanted = [...this.missingTemplates.values()];
+      const room = MAX_TEMPLATES - this.cache.size;
+      const batch = wanted.slice(0, Math.max(0, room));
+      for (const t of wanted.slice(batch.length)) this.cache.set(t.key, null);
+      if (batch.length < wanted.length) this.loadWarnings.add('This page transcludes too many pages; some were left out.');
+      if (batch.length) {
+        yield* this.load(batch);
+        yield* this.loadUsedBy(batch.flatMap((t) => (this.cache.get(t.key) ? [this.tree(this.cache.get(t.key)!)] : [])));
+      }
+      const checks = [...this.missingExists.values()];
+      if (checks.length) {
+        const found = yield* RenderData.use((data) => data.exists(checks));
+        for (const t of checks) this.exists.set(t.key, found.has(t.key));
+      }
+    });
+  }
+
+  /** The templates a tree calls by a literal name. */
+  private namedTemplates(tree: PNode[]): Title[] {
+    if (this.scanned.has(tree)) return [];
+    this.scanned.add(tree);
     const titles: Title[] = [];
     // An explicit stack: trees can be nested far deeper than the call stack allows.
     const todo: PNode[][] = [tree];
@@ -468,7 +550,7 @@ export class Preprocessor {
         for (const p of n.parts) todo.push(p.nodes);
       }
     }
-    if (titles.length) await this.fetch(dedupe(titles));
+    return titles;
   }
 
   /** The page a {{name}} call transcludes, or null if `name` is a variable or function. */
@@ -501,7 +583,7 @@ export class Preprocessor {
 
   // -- expansion ------------------------------------------------------------------------------
 
-  async expand(nodes: PNode[], frame: Frame, mode: Mode): Promise<string> {
+  expand(nodes: PNode[], frame: Frame, mode: Mode): string {
     if (this.expandDepth >= MAX_EXPAND_DEPTH) {
       if (mode === 'subst') throw new SubstAbort();
       this.warnings.add(`Expansion depth limit exceeded (${MAX_EXPAND_DEPTH}).`);
@@ -514,9 +596,9 @@ export class Preprocessor {
         if (typeof n === 'string') out += n;
         else if (n.t === 'eq') out += '=';
         else if (n.t === 'raw') out += n.comment && mode === 'full' ? '' : n.text;
-        else if (n.t === 'ext') out += n.open + (await this.expand(n.inner, frame, mode)) + n.close;
-        else if (n.t === 'arg') out += await this.expandArg(n, frame, mode);
-        else out += await this.expandTemplate(n, frame, mode);
+        else if (n.t === 'ext') out += n.open + this.expand(n.inner, frame, mode) + n.close;
+        else if (n.t === 'arg') out += this.expandArg(n, frame, mode);
+        else out += this.expandTemplate(n, frame, mode);
       }
       return out;
     } finally {
@@ -524,23 +606,23 @@ export class Preprocessor {
     }
   }
 
-  private async expandParts(parts: Part[], frame: Frame, mode: Mode): Promise<string[]> {
+  private expandParts(parts: Part[], frame: Frame, mode: Mode): string[] {
     const out: string[] = [];
-    for (const p of parts) out.push(await this.expand(p.nodes, frame, mode));
+    for (const p of parts) out.push(this.expand(p.nodes, frame, mode));
     return out;
   }
 
-  private async expandArg(node: ArgNode, frame: Frame, mode: Mode): Promise<string> {
+  private expandArg(node: ArgNode, frame: Frame, mode: Mode): string {
     // On the page itself (or when substituting into the page), parameters stay as they are.
     if (mode === 'subst' && !frame.title) {
-      return `{{{${(await this.expandParts(node.parts, frame, mode)).join('|')}}}}`;
+      return `{{{${this.expandParts(node.parts, frame, mode).join('|')}}}}`;
     }
-    const name = (await this.expand(node.parts[0].nodes, frame, mode)).trim();
+    const name = this.expand(node.parts[0].nodes, frame, mode).trim();
     const arg = frame.args.get(name);
     if (arg) {
       let value = arg.cache[mode];
       if (value === undefined) {
-        value = await this.expand(arg.nodes, arg.frame, mode);
+        value = this.expand(arg.nodes, arg.frame, mode);
         if (arg.trim) value = value.trim();
         arg.cache[mode] = value;
       }
@@ -550,13 +632,13 @@ export class Preprocessor {
     return `{{{${name}}}}`;
   }
 
-  private async expandTemplate(node: TplNode, frame: Frame, mode: Mode): Promise<string> {
+  private expandTemplate(node: TplNode, frame: Frame, mode: Mode): string {
     if (++this.expansions > MAX_EXPANSIONS) {
       if (mode === 'subst') throw new SubstAbort();
       this.warnings.add('Expansion limit exceeded: this page uses too many templates or parser functions.');
       return '';
     }
-    let name = (await this.expand(node.parts[0].nodes, frame, mode)).trim();
+    let name = this.expand(node.parts[0].nodes, frame, mode).trim();
 
     const subst = SUBST_RE.exec(name);
     if (subst) {
@@ -566,7 +648,7 @@ export class Preprocessor {
       name = name.slice(subst[0].length).trim();
     } else if (mode === 'subst') {
       // Not substituted: keep the call, with any substitutions inside it done.
-      return `{{${(await this.expandParts(node.parts, frame, mode)).join('|')}}}`;
+      return `{{${this.expandParts(node.parts, frame, mode).join('|')}}}`;
     }
 
     if (frame.depth >= MAX_DEPTH) {
@@ -595,7 +677,7 @@ export class Preprocessor {
       if (own(FUNCTIONS, prefix.toLowerCase())) {
         if (/^#time/i.test(prefix)) this.volatile = true;
         try {
-          return await FUNCTIONS[prefix.toLowerCase()](this, first, args, frame, mode);
+          return FUNCTIONS[prefix.toLowerCase()](this, first, args, frame, mode);
         } catch (e) {
           if (e instanceof ExpansionError) return `<strong class="error">${e.message}</strong>`;
           throw e;
@@ -603,7 +685,7 @@ export class Preprocessor {
       }
       if (/^msgnw$/i.test(prefix)) {
         const t = this.templateTitle(first);
-        const src = t ? await this.getTemplate(t) : null;
+        const src = t ? this.getTemplate(t) : null;
         if (t) this.used.set(t.key, t);
         return src ? escapeWikiText(src.text) : t ? `[[:${t.prefixedText}]]` : '';
       }
@@ -614,7 +696,7 @@ export class Preprocessor {
     const title = this.templateTitle(name);
     if (!title) return this.literal(node, frame, mode);
     this.used.set(title.key, title);
-    const src = await this.getTemplate(title);
+    const src = this.getTemplate(title);
     if (!src) return `[[:${title.prefixedText}]]`;
     if (!src.title.equals(title)) this.used.set(src.title.key, src.title);
 
@@ -631,7 +713,7 @@ export class Preprocessor {
     let position = 0;
     for (const part of node.parts.slice(1)) {
       if (part.eq >= 0) {
-        const argName = (await this.expand(part.nodes.slice(0, part.eq), frame, mode)).trim();
+        const argName = this.expand(part.nodes.slice(0, part.eq), frame, mode).trim();
         args.set(argName, { nodes: part.nodes.slice(part.eq + 1), frame, trim: true, cache: {} });
       } else {
         args.set(String(++position), { nodes: part.nodes, frame, trim: false, cache: {} });
@@ -639,9 +721,8 @@ export class Preprocessor {
     }
     const child: Frame = { title: src.title, args, depth: frame.depth + 1, parent: frame };
     const tree = this.tree(src);
-    await this.prefetch(tree);
 
-    let out = await this.expand(tree, child, mode);
+    let out = this.expand(tree, child, mode);
 
     if (mode === 'full') {
       this.includeSize += out.length;
@@ -656,26 +737,26 @@ export class Preprocessor {
   }
 
   /** Show a call we can't expand as it was written (with its contents expanded). */
-  private async literal(node: TplNode, frame: Frame, mode: Mode): Promise<string> {
+  private literal(node: TplNode, frame: Frame, mode: Mode): string {
     const parts: string[] = [];
-    for (const p of node.parts) parts.push(await this.expand(p.nodes, frame, mode));
+    for (const p of node.parts) parts.push(this.expand(p.nodes, frame, mode));
     return `{{${parts.join('|')}}}`;
   }
 
   private fnArg(part: Part, frame: Frame, mode: Mode): FnArg {
-    let full: Promise<string> | undefined;
+    let full: string | undefined;
     return {
       full: () => (full ??= this.expand(part.nodes, frame, mode)),
-      split: async () => {
-        if (part.eq < 0) return { name: null, value: (await (full ??= this.expand(part.nodes, frame, mode))).trim() };
-        const name = (await this.expand(part.nodes.slice(0, part.eq), frame, mode)).trim();
-        const value = (await this.expand(part.nodes.slice(part.eq + 1), frame, mode)).trim();
+      split: () => {
+        if (part.eq < 0) return { name: null, value: (full ??= this.expand(part.nodes, frame, mode)).trim() };
+        const name = this.expand(part.nodes.slice(0, part.eq), frame, mode).trim();
+        const value = this.expand(part.nodes.slice(part.eq + 1), frame, mode).trim();
         return { name, value };
       },
     };
   }
 
-  async pageExists(t: Title): Promise<boolean> {
+  pageExists(t: Title): boolean {
     if (!t.canExist) return false;
     this.existenceLinks.set(t.key, t);
     if (this.cache.has(t.key)) return this.cache.get(t.key) !== null;
@@ -683,8 +764,9 @@ export class Preprocessor {
       this.warnings.add(`This page has too many expensive parser function calls (more than ${MAX_EXPENSIVE}).`);
       return false;
     }
-    if (!this.opts.linkExists) return false;
-    return (await this.opts.linkExists([t])).has(t.key);
+    const known = this.exists.get(t.key);
+    if (known === undefined) this.missingExists.set(t.key, t);
+    return known ?? false;
   }
 }
 
@@ -769,9 +851,9 @@ const VARIABLES: Record<string, (p: Preprocessor) => string> = {
 
 // ---- parser functions -----------------------------------------------------------------------
 
-type ParserFunction = (p: Preprocessor, first: string, args: FnArg[], frame: Frame, mode: Mode) => Promise<string> | string;
+type ParserFunction = (p: Preprocessor, first: string, args: FnArg[], frame: Frame, mode: Mode) => string;
 
-const arg = async (args: FnArg[], i: number): Promise<string> => (args[i] ? (await args[i].full()).trim() : '');
+const arg = (args: FnArg[], i: number): string => (args[i] ? args[i].full().trim() : '');
 
 function isNumeric(s: string): boolean {
   return /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(s);
@@ -786,16 +868,16 @@ function looseEquals(a: string, b: string): boolean {
 const ERROR_RE = /<(?:strong|span|p|div)\s(?:[^>]*\s)?class="(?:[^"]*\s)?error(?:\s[^"]*)?"/;
 
 const FUNCTIONS: Record<string, ParserFunction> = {
-  '#if': async (_p, first, args) => (first.trim() !== '' ? arg(args, 0) : arg(args, 1)),
+  '#if': (_p, first, args) => (first.trim() !== '' ? arg(args, 0) : arg(args, 1)),
 
-  '#ifeq': async (_p, first, args) => (looseEquals(first.trim(), await arg(args, 0)) ? arg(args, 1) : arg(args, 2)),
+  '#ifeq': (_p, first, args) => (looseEquals(first.trim(), arg(args, 0)) ? arg(args, 1) : arg(args, 2)),
 
-  '#iferror': async (_p, first, args) => {
+  '#iferror': (_p, first, args) => {
     if (ERROR_RE.test(first)) return arg(args, 0);
     return args.length > 1 ? arg(args, 1) : first;
   },
 
-  '#ifexpr': async (_p, first, args) => {
+  '#ifexpr': (_p, first, args) => {
     const r = evaluateExpression(first);
     return r !== null && r !== 0 ? arg(args, 0) : arg(args, 1);
   },
@@ -805,19 +887,19 @@ const FUNCTIONS: Record<string, ParserFunction> = {
     return r === null ? '' : formatNumber(r);
   },
 
-  '#ifexist': async (p, first, args) => {
+  '#ifexist': (p, first, args) => {
     const t = Title.newFromText(first);
-    return t && (await p.pageExists(t)) ? arg(args, 0) : arg(args, 1);
+    return t && p.pageExists(t) ? arg(args, 0) : arg(args, 1);
   },
 
-  '#switch': async (_p, first, args) => {
+  '#switch': (_p, first, args) => {
     const value = first.trim();
     let found = false;
     let defaultFound = false;
     let lastNoEquals: string | null = null;
     let defaultArg: FnArg | null = null;
     for (const a of args) {
-      const { name, value: v } = await a.split();
+      const { name, value: v } = a.split();
       if (name !== null) {
         lastNoEquals = null;
         if (found || looseEquals(name, value)) return v;
@@ -832,18 +914,18 @@ const FUNCTIONS: Record<string, ParserFunction> = {
       }
     }
     if (lastNoEquals !== null) return lastNoEquals;
-    return defaultArg ? (await defaultArg.split()).value : '';
+    return defaultArg ? defaultArg.split().value : '';
   },
 
-  '#time': async (p, first, args) => formatDate(first, await arg(args, 0), p.opts.now),
-  '#timel': async (p, first, args) => formatDate(first, await arg(args, 0), p.opts.now),
+  '#time': (p, first, args) => formatDate(first, arg(args, 0), p.opts.now),
+  '#timel': (p, first, args) => formatDate(first, arg(args, 0), p.opts.now),
 
-  '#titleparts': async (_p, first, args) => {
+  '#titleparts': (_p, first, args) => {
     const t = Title.newFromText(first);
     if (!t) return first;
     const segments = t.prefixedText.split('/');
-    const count = parseInt(await arg(args, 0), 10) || 0;
-    let offset = parseInt(await arg(args, 1), 10) || 0;
+    const count = parseInt(arg(args, 0), 10) || 0;
+    let offset = parseInt(arg(args, 1), 10) || 0;
     if (offset > 0) offset--;
     let out = offset >= 0 ? segments.slice(offset) : segments.slice(Math.max(0, segments.length + offset));
     if (count > 0) out = out.slice(0, count);
@@ -851,13 +933,13 @@ const FUNCTIONS: Record<string, ParserFunction> = {
     return out.join('/');
   },
 
-  '#tag': async (_p, first, args) => {
+  '#tag': (_p, first, args) => {
     const name = first.trim().toLowerCase();
     if (!/^[a-z][a-z0-9]*$/.test(name)) return `<strong class="error">Invalid tag name</strong>`;
-    const content = args.length ? await args[0].full() : null;
+    const content = args.length ? args[0].full() : null;
     let attrs = '';
     for (const a of args.slice(1)) {
-      const { name: k, value } = await a.split();
+      const { name: k, value } = a.split();
       if (k && /^[a-zA-Z][\w-]*$/.test(k)) attrs += ` ${k}="${value.replace(/^(["'])(.*)\1$/, '$2').replace(/"/g, '&quot;')}"`;
     }
     return content === null ? `<${name}${attrs} />` : `<${name}${attrs}>${content}</${name}>`;
@@ -872,41 +954,41 @@ const FUNCTIONS: Record<string, ParserFunction> = {
   lcfirst: (_p, first) => (first ? first[0].toLowerCase() + first.slice(1) : ''),
   ucfirst: (_p, first) => (first ? first[0].toUpperCase() + first.slice(1) : ''),
 
-  urlencode: async (_p, first, args) => {
-    const kind = (await arg(args, 0)).toUpperCase();
+  urlencode: (_p, first, args) => {
+    const kind = arg(args, 0).toUpperCase();
     if (kind === 'WIKI') return wfUrlencode(first.replace(/ /g, '_'));
     const raw = encodeURIComponent(first).replace(/[!'()*~]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
     return kind === 'PATH' ? raw : raw.replace(/%20/g, '+');
   },
   anchorencode: (_p, first) => anchorEncode(decodeHtmlEntities(stripTags(first))),
 
-  localurl: async (_p, first, args) => titleUrl(first, await arg(args, 0)),
-  localurle: async (_p, first, args) => titleUrl(first, await arg(args, 0)),
-  fullurl: async (p, first, args) => (p.opts.server ?? '') + titleUrl(first, await arg(args, 0)),
-  fullurle: async (p, first, args) => (p.opts.server ?? '') + titleUrl(first, await arg(args, 0)),
-  canonicalurl: async (p, first, args) => (p.opts.server ?? '') + titleUrl(first, await arg(args, 0)),
+  localurl: (_p, first, args) => titleUrl(first, arg(args, 0)),
+  localurle: (_p, first, args) => titleUrl(first, arg(args, 0)),
+  fullurl: (p, first, args) => (p.opts.server ?? '') + titleUrl(first, arg(args, 0)),
+  fullurle: (p, first, args) => (p.opts.server ?? '') + titleUrl(first, arg(args, 0)),
+  canonicalurl: (p, first, args) => (p.opts.server ?? '') + titleUrl(first, arg(args, 0)),
 
   ns: (_p, first) => namespaceName(first),
   nse: (_p, first) => wfUrlencode(namespaceName(first).replace(/ /g, '_')),
 
-  formatnum: async (_p, first, args) => {
-    const flag = (await arg(args, 0)).toUpperCase();
+  formatnum: (_p, first, args) => {
+    const flag = arg(args, 0).toUpperCase();
     if (flag === 'R') return first.replace(/,/g, '');
     const m = /^([+-]?)(\d+)(\.\d+)?$/.exec(first.trim());
     if (!m || flag === 'NOSEP') return first;
     return m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (m[3] ?? '');
   },
 
-  plural: async (_p, first, args) => {
+  plural: (_p, first, args) => {
     const n = Number(first.replace(/,/g, ''));
     const forms: string[] = [];
-    for (let i = 0; i < args.length; i++) forms.push(await arg(args, i));
+    for (let i = 0; i < args.length; i++) forms.push(arg(args, i));
     if (!forms.length) return '';
-    return Math.abs(n) === 1 ? forms[0] : forms[1] ?? forms[0];
+    return Math.abs(n) === 1 ? forms[0] : (forms[1] ?? forms[0]);
   },
 
-  padleft: async (_p, first, args) => pad(first, await arg(args, 0), args[1] ? await args[1].full() : '0', 'left'),
-  padright: async (_p, first, args) => pad(first, await arg(args, 0), args[1] ? await args[1].full() : '0', 'right'),
+  padleft: (_p, first, args) => pad(first, arg(args, 0), args[1] ? args[1].full() : '0', 'left'),
+  padright: (_p, first, args) => pad(first, arg(args, 0), args[1] ? args[1].full() : '0', 'right'),
 };
 
 function pad(s: string, lenText: string, padding: string, side: 'left' | 'right'): string {
@@ -986,34 +1068,90 @@ export function formatDate(format: string, dateText: string, now: Date): string 
   for (let i = 0; i < format.length; i++) {
     const c = format[i];
     switch (c) {
-      case 'Y': out += Y; break;
-      case 'y': out += pad2(Y % 100); break;
-      case 'L': out += leap ? '1' : '0'; break;
-      case 'o': out += isoWeek(d).year; break;
-      case 'n': out += mo + 1; break;
-      case 'm': out += pad2(mo + 1); break;
-      case 'M': out += MONTHS[mo].slice(0, 3); break;
-      case 'F': out += MONTHS[mo]; break;
-      case 't': out += new Date(Date.UTC(Y, mo + 1, 0)).getUTCDate(); break;
-      case 'j': out += day; break;
-      case 'd': out += pad2(day); break;
-      case 'z': out += Math.floor((Date.UTC(Y, mo, day) - Date.UTC(Y, 0, 1)) / 864e5); break;
-      case 'W': out += pad2(isoWeek(d).week); break;
-      case 'D': out += DAYS[d.getUTCDay()].slice(0, 3); break;
-      case 'l': out += DAYS[d.getUTCDay()]; break;
-      case 'N': out += d.getUTCDay() || 7; break;
-      case 'w': out += d.getUTCDay(); break;
-      case 'a': out += h < 12 ? 'am' : 'pm'; break;
-      case 'A': out += h < 12 ? 'AM' : 'PM'; break;
-      case 'g': out += h % 12 || 12; break;
-      case 'h': out += pad2(h % 12 || 12); break;
-      case 'G': out += h; break;
-      case 'H': out += pad2(h); break;
-      case 'i': out += pad2(d.getUTCMinutes()); break;
-      case 's': out += pad2(d.getUTCSeconds()); break;
-      case 'U': out += Math.floor(d.getTime() / 1000); break;
-      case 'c': out += d.toISOString().slice(0, 19) + '+00:00'; break;
-      case 'r': out += `${DAYS[d.getUTCDay()].slice(0, 3)}, ${pad2(day)} ${MONTHS[mo].slice(0, 3)} ${Y} ${pad2(h)}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())} +0000`; break;
+      case 'Y':
+        out += Y;
+        break;
+      case 'y':
+        out += pad2(Y % 100);
+        break;
+      case 'L':
+        out += leap ? '1' : '0';
+        break;
+      case 'o':
+        out += isoWeek(d).year;
+        break;
+      case 'n':
+        out += mo + 1;
+        break;
+      case 'm':
+        out += pad2(mo + 1);
+        break;
+      case 'M':
+        out += MONTHS[mo].slice(0, 3);
+        break;
+      case 'F':
+        out += MONTHS[mo];
+        break;
+      case 't':
+        out += new Date(Date.UTC(Y, mo + 1, 0)).getUTCDate();
+        break;
+      case 'j':
+        out += day;
+        break;
+      case 'd':
+        out += pad2(day);
+        break;
+      case 'z':
+        out += Math.floor((Date.UTC(Y, mo, day) - Date.UTC(Y, 0, 1)) / 864e5);
+        break;
+      case 'W':
+        out += pad2(isoWeek(d).week);
+        break;
+      case 'D':
+        out += DAYS[d.getUTCDay()].slice(0, 3);
+        break;
+      case 'l':
+        out += DAYS[d.getUTCDay()];
+        break;
+      case 'N':
+        out += d.getUTCDay() || 7;
+        break;
+      case 'w':
+        out += d.getUTCDay();
+        break;
+      case 'a':
+        out += h < 12 ? 'am' : 'pm';
+        break;
+      case 'A':
+        out += h < 12 ? 'AM' : 'PM';
+        break;
+      case 'g':
+        out += h % 12 || 12;
+        break;
+      case 'h':
+        out += pad2(h % 12 || 12);
+        break;
+      case 'G':
+        out += h;
+        break;
+      case 'H':
+        out += pad2(h);
+        break;
+      case 'i':
+        out += pad2(d.getUTCMinutes());
+        break;
+      case 's':
+        out += pad2(d.getUTCSeconds());
+        break;
+      case 'U':
+        out += Math.floor(d.getTime() / 1000);
+        break;
+      case 'c':
+        out += d.toISOString().slice(0, 19) + '+00:00';
+        break;
+      case 'r':
+        out += `${DAYS[d.getUTCDay()].slice(0, 3)}, ${pad2(day)} ${MONTHS[mo].slice(0, 3)} ${Y} ${pad2(h)}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())} +0000`;
+        break;
       case '\\':
         if (i + 1 < format.length) out += format[++i];
         else out += '\\';
@@ -1112,7 +1250,10 @@ type Token = { kind: 'num'; value: number } | { kind: 'op'; value: string };
 
 function tokenize(expr: string): Token[] {
   const tokens: Token[] = [];
-  const s = expr.replace(/\u2212/g, '-').replace(/\u00d7/g, '*').replace(/\u00f7/g, '/');
+  const s = expr
+    .replace(/\u2212/g, '-')
+    .replace(/\u00d7/g, '*')
+    .replace(/\u00f7/g, '/');
   let i = 0;
   while (i < s.length) {
     const c = s[i];
@@ -1226,12 +1367,12 @@ export function expressionError(e: unknown): string | null {
 
 // ---- entry points ---------------------------------------------------------------------------
 
-export function preprocess(text: string, opts: PreprocessOptions): Promise<PreprocessResult> {
+export function preprocess(text: string, opts: PreprocessOptions): Effect.Effect<PreprocessResult, DatabaseError, RenderData> {
   return new Preprocessor(opts).expandPage(text);
 }
 
 /** Pre-save transform step: expand {{subst:…}} and {{safesubst:…}}. */
-export async function substituteTemplates(text: string, opts: PreprocessOptions): Promise<string> {
-  if (!/subst\s*:/i.test(text)) return text;
+export function substituteTemplates(text: string, opts: PreprocessOptions): Effect.Effect<string, DatabaseError, RenderData> {
+  if (!/subst\s*:/i.test(text)) return Effect.succeed(text);
   return new Preprocessor(opts).substitute(text);
 }
