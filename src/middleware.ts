@@ -1,6 +1,8 @@
 import { defineMiddleware } from 'astro:middleware';
 import { env } from 'cloudflare:workers';
+import { Option } from 'effect';
 import { getCsrfToken, getSessionUser } from './wiki/auth';
+import { runWiki } from './wiki/services/runtime';
 import { anonymousUser, loadUser } from './wiki/user';
 
 export const onRequest = defineMiddleware(async (context, next) => {
@@ -15,8 +17,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     /* clientAddress is unavailable in some dev setups */
   }
 
-  const row = await getSessionUser(env.DB, context.cookies);
-  context.locals.user = row ? await loadUser(env.DB, row, ip) : anonymousUser(ip);
+  const row = await runWiki(getSessionUser(context.cookies));
+  context.locals.user = Option.isSome(row) ? await loadUser(env.DB, row.value, ip) : anonymousUser(ip);
   // Uploaded files are cacheable and never take form posts: don't set the CSRF cookie on them.
   context.locals.csrfToken = pathname.startsWith('/images/') ? '' : getCsrfToken(context.cookies, context.url.protocol === 'https:');
 

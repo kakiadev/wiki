@@ -3,12 +3,13 @@
  * $wgSpamRegex, Cloudflare Turnstile CAPTCHAs (like ConfirmEdit) and the abuse log of refused
  * actions (like Special:AbuseLog).
  */
-import { env } from 'cloudflare:workers';
 import { config } from './config';
 import type { Ctx } from './context';
 import { getPage, getRevision, type DB } from './db';
 import { addedLinks, limitBuckets, matchBlacklist, matchSpamRegex, parseBlacklist } from './spam';
 import { nowIso } from './time';
+import { verifyCaptchaToken } from './services/Captcha';
+import { features, runWiki } from './services/runtime';
 import { NS, Title } from './title';
 import { can } from './user';
 
@@ -127,7 +128,7 @@ export async function checkSpam(ctx: Ctx, action: string, title: Title, oldText:
 // ---- CAPTCHA (Cloudflare Turnstile) ---------------------------------------------------------
 
 export function captchaSiteKey(): string | null {
-  return env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY ? env.TURNSTILE_SITE_KEY : null;
+  return features().captchaSiteKey;
 }
 
 /** Does this user have to solve a CAPTCHA for this kind of action? */
@@ -135,21 +136,9 @@ export function needsCaptcha(ctx: Ctx, trigger: 'createAccount' | 'addUrl'): boo
   return !!captchaSiteKey() && config.captcha[trigger] && !can(ctx.user, 'skipcaptcha');
 }
 
-/** Verify the submitted Turnstile token with Cloudflare. */
+/** Verify the submitted Turnstile token with Cloudflare. If Turnstile can't be reached, the check fails. */
 export async function verifyCaptcha(ctx: Ctx): Promise<boolean> {
-  const token = ctx.param('cf-turnstile-response');
-  if (!token || !env.TURNSTILE_SECRET_KEY) return false;
-  try {
-    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-      method: 'POST',
-      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token, remoteip: ctx.user.ip }),
-    });
-    const data = (await res.json()) as { success?: boolean };
-    return data.success === true;
-  } catch (e) {
-    console.error('turnstile verification failed', e);
-    return false;
-  }
+  return runWiki(verifyCaptchaToken(ctx.param('cf-turnstile-response') ?? '', ctx.user.ip));
 }
 
 /** The Turnstile widget. It needs JavaScript; without it the form explains why it can't be sent. */
