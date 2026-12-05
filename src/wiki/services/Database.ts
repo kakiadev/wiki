@@ -2,8 +2,7 @@
  * D1 as a service. Queries return effects that fail with DatabaseError instead of throwing, and
  * single rows come back as Option.
  *
- * `prepare` builds a statement without running it, for `batch` (D1's transactions). `raw` is the
- * binding itself, for code that hasn't moved to the service yet.
+ * `prepare` builds a statement without running it, for `batch` (D1's transactions).
  */
 import { Context, Effect, Layer, Option } from 'effect';
 import { DatabaseError } from './errors';
@@ -12,7 +11,6 @@ import { WikiEnv } from './WikiEnv';
 type Param = unknown;
 
 export interface DatabaseShape {
-  readonly raw: D1Database;
   readonly prepare: (sql: string, ...params: ReadonlyArray<Param>) => D1PreparedStatement;
   readonly first: <T>(sql: string, ...params: ReadonlyArray<Param>) => Effect.Effect<Option.Option<T>, DatabaseError>;
   readonly all: <T>(sql: string, ...params: ReadonlyArray<Param>) => Effect.Effect<ReadonlyArray<T>, DatabaseError>;
@@ -28,7 +26,6 @@ export function makeDatabase(d1: D1Database): DatabaseShape {
   const attempt = <A>(sql: string, run: () => Promise<A>) =>
     Effect.tryPromise({ try: run, catch: (cause) => new DatabaseError({ operation: describe(sql), cause }) });
   return {
-    raw: d1,
     prepare,
     first: <T>(sql: string, ...params: ReadonlyArray<Param>) => attempt(sql, () => prepare(sql, ...params).first<T>()).pipe(Effect.map(Option.fromNullishOr)),
     all: <T>(sql: string, ...params: ReadonlyArray<Param>) => attempt(sql, () => prepare(sql, ...params).all<T>()).pipe(Effect.map((r) => r.results)),
