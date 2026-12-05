@@ -9,7 +9,7 @@ import { Context, Effect, Layer, Option } from 'effect';
 import { DatabaseError } from './errors';
 import { WikiEnv } from './WikiEnv';
 
-type Param = string | number | boolean | null | ArrayBuffer | ArrayBufferView;
+type Param = unknown;
 
 export interface DatabaseShape {
   readonly raw: D1Database;
@@ -17,7 +17,7 @@ export interface DatabaseShape {
   readonly first: <T>(sql: string, ...params: ReadonlyArray<Param>) => Effect.Effect<Option.Option<T>, DatabaseError>;
   readonly all: <T>(sql: string, ...params: ReadonlyArray<Param>) => Effect.Effect<ReadonlyArray<T>, DatabaseError>;
   readonly run: (sql: string, ...params: ReadonlyArray<Param>) => Effect.Effect<D1Meta, DatabaseError>;
-  readonly batch: (statements: ReadonlyArray<D1PreparedStatement>) => Effect.Effect<ReadonlyArray<D1Result>, DatabaseError>;
+  readonly batch: <T = unknown>(statements: ReadonlyArray<D1PreparedStatement>) => Effect.Effect<ReadonlyArray<D1Result<T>>, DatabaseError>;
 }
 
 /** The first line of a query, short enough for a log line. */
@@ -30,14 +30,12 @@ export function makeDatabase(d1: D1Database): DatabaseShape {
   return {
     raw: d1,
     prepare,
-    first: <T>(sql: string, ...params: ReadonlyArray<Param>) =>
-      attempt(sql, () => prepare(sql, ...params).first<T>()).pipe(Effect.map(Option.fromNullishOr)),
-    all: <T>(sql: string, ...params: ReadonlyArray<Param>) =>
-      attempt(sql, () => prepare(sql, ...params).all<T>()).pipe(Effect.map((r) => r.results)),
+    first: <T>(sql: string, ...params: ReadonlyArray<Param>) => attempt(sql, () => prepare(sql, ...params).first<T>()).pipe(Effect.map(Option.fromNullishOr)),
+    all: <T>(sql: string, ...params: ReadonlyArray<Param>) => attempt(sql, () => prepare(sql, ...params).all<T>()).pipe(Effect.map((r) => r.results)),
     run: (sql, ...params) => attempt(sql, () => prepare(sql, ...params).run()).pipe(Effect.map((r) => r.meta)),
-    batch: (statements) =>
+    batch: <T>(statements: ReadonlyArray<D1PreparedStatement>) =>
       Effect.tryPromise({
-        try: () => d1.batch([...statements]),
+        try: () => d1.batch<T>([...statements]),
         catch: (cause) => new DatabaseError({ operation: `batch of ${statements.length}`, cause }),
       }),
   };

@@ -63,7 +63,7 @@ export function userToolLinks(name: string, isAnon: boolean): string {
   return `${userLinkHtml(name, isAnon)} <span class="mw-usertoollinks">(${link(talk, 'talk')} | ${link(contribs, 'contribs')})</span>`;
 }
 
-export function logListHtml(rows: LogRow[]): string {
+export function logListHtml(rows: ReadonlyArray<LogRow>): string {
   if (!rows.length) return '<p>No matching items in log.</p>';
   return '<ul>' + rows.map((r) => `<li>${logLineHtml(r)}</li>`).join('') + '</ul>';
 }

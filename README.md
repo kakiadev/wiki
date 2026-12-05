@@ -364,14 +364,15 @@ src/wiki/antispam.ts      rate limits, spam blacklist, Turnstile CAPTCHA, abuse 
 src/wiki/specials.ts      special pages
 src/wiki/dispatch.ts      /wiki/… and /w/index.php routing
 src/wiki/api.ts           /w/api.php (Action API subset)
-src/wiki/db.ts            D1 queries
+src/wiki/db.ts            D1 queries (effects on the Database service); errors.ts: EditConflict, ConcurrentChange
 src/wiki/links.ts         link tables (LinksUpdate) and their reports
 src/wiki/parsercache.ts   rendered-page cache and invalidation
 src/wiki/auth.ts          passwords, sessions, CSRF, login throttle
 src/wiki/email.ts         confirmation, password reset, preferences, notifications
 src/wiki/user.ts          rights and edit permission checks
 src/wiki/services/        Effect services over the bindings: Database (D1), FileStore (R2), Thumbnailer
-                          (Images), Mailer, Captcha (Turnstile); layers.ts wires them, runtime.ts runs them
+                          (Images), Mailer, Captcha (Turnstile); layers.ts wires them, runtime.ts runs them.
+                          Page requests run as one effect (dispatch.ts); api.ts still calls in with runWiki
 src/components/           the skin and view components (src/components/cdx: Codex wrappers)
 src/styles/               codex.css (tokens + component CSS) and skin.css
 ```

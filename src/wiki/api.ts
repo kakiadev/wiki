@@ -9,10 +9,12 @@
  * The API reuses the wiki's own code paths (performEdit, tryLogin, render, …), so permissions,
  * rate limits and spam checks apply the same way.
  */
+import { Effect, Option } from 'effect';
 import type { APIContext, AstroGlobal } from 'astro';
 import { performEdit, pst, render } from './actions';
 import { checkCsrf, destroySession } from './auth';
 import { runWiki } from './services/runtime';
+import { Database, type DatabaseShape } from './services/Database';
 import { config } from './config';
 import { makeContext, type Ctx } from './context';
 import { getActorByName, getActiveBlock, getPage, getPageById, getRevision, pagesExist, type PageRow } from './db';
@@ -42,6 +44,8 @@ type Json = Record<string, unknown>;
 
 interface Api {
   ctx: Ctx;
+  /** The Database service (the API is Promise-based: its queries run through runWiki). */
+  db: DatabaseShape;
   v2: boolean;
   /** Request parameter (query string or POST body). */
   p(name: string): string | null;
@@ -88,7 +92,6 @@ interface QueryPage {
 }
 
 async function resolveTitles(api: Api, out: Json): Promise<{ pages: QueryPage[]; invalid: Json[] }> {
-  const db = api.ctx.db;
   const pages: QueryPage[] = [];
   const invalid: Json[] = [];
   const normalized: Json[] = [];
@@ -100,16 +103,16 @@ async function resolveTitles(api: Api, out: Json): Promise<{ pages: QueryPage[];
       continue;
     }
     if (t.prefixedText !== raw) normalized.push({ from: raw, to: t.prefixedText, ...(api.v2 ? { fromencoded: false } : {}) });
-    pages.push({ title: t, page: t.canExist ? await getPage(db, t) : null });
+    pages.push({ title: t, page: t.canExist ? Option.getOrNull(await runWiki(getPage(t))) : null });
   }
   for (const id of api.multi('pageids')) {
-    const page = await getPageById(db, Number(id));
+    const page = Option.getOrNull(await runWiki(getPageById(Number(id))));
     if (!page) invalid.push({ pageid: Number(id), missing: api.t() });
     else pages.push({ title: Title.make(page.page_namespace, page.page_title), page });
   }
   const revids = api.multi('revids').map(Number);
   for (const id of revids) {
-    const rev = await getRevision(db, id, false);
+    const rev = Option.getOrNull(await runWiki(getRevision(id, false)));
     if (!rev) {
       out.badrevids = { ...((out.badrevids as Json) ?? {}), [id]: { revid: id, missing: api.t() } };
       continue;
@@ -117,19 +120,19 @@ async function resolveTitles(api: Api, out: Json): Promise<{ pages: QueryPage[];
     const existing = pages.find((p) => p.page?.page_id === rev.rev_page);
     if (existing) existing.revids = [...(existing.revids ?? []), id];
     else {
-      const page = await getPageById(db, rev.rev_page);
+      const page = Option.getOrNull(await runWiki(getPageById(rev.rev_page)));
       if (page) pages.push({ title: Title.make(page.page_namespace, page.page_title), page, revids: [id] });
     }
   }
   if (api.has('redirects')) {
     for (const qp of pages) {
       if (!qp.page?.page_is_redirect) continue;
-      const rev = await getRevision(db, qp.page.page_latest);
+      const rev = Option.getOrNull(await runWiki(getRevision(qp.page.page_latest)));
       const target = getRedirectTarget(rev?.rev_content ?? '');
       if (!target || target.isExternal) continue;
       redirects.push({ from: qp.title.prefixedText, to: target.prefixedText, ...(target.fragment ? { tofragment: target.fragment } : {}) });
       qp.title = Title.make(target.ns, target.dbKey);
-      qp.page = target.canExist ? await getPage(db, qp.title) : null;
+      qp.page = target.canExist ? Option.getOrNull(await runWiki(getPage(qp.title))) : null;
     }
   }
   if (normalized.length) out.normalized = normalized;
@@ -160,7 +163,7 @@ async function propInfo(api: Api, qp: QueryPage, entry: Json): Promise<void> {
     entry.canonicalurl = origin + qp.title.url();
   }
   if (props.has('watched') && !api.ctx.user.isAnon) {
-    const w = await isWatched(api.ctx.db, api.ctx.user.id, qp.title);
+    const w = await runWiki(isWatched(api.ctx.user.id, qp.title));
     if (w || api.v2) entry.watched = api.v2 ? w : '';
   }
   if (props.has('protection')) entry.protection = [];
@@ -173,7 +176,9 @@ function contentFields(api: Api, content: string, slots: boolean): Json {
     else main['*'] = content;
     return { slots: { main } };
   }
-  return api.v2 ? { contentformat: 'text/x-wiki', contentmodel: 'wikitext', content } : { contentformat: 'text/x-wiki', contentmodel: 'wikitext', '*': content };
+  return api.v2
+    ? { contentformat: 'text/x-wiki', contentmodel: 'wikitext', content }
+    : { contentformat: 'text/x-wiki', contentmodel: 'wikitext', '*': content };
 }
 
 interface RevRow {
@@ -224,7 +229,7 @@ function revisionEntry(api: Api, r: RevRow, props: Set<string>, slots: boolean, 
 const REV_COLS = 'rev_id, rev_page, rev_timestamp, rev_comment, rev_minor_edit, rev_len, rev_parent_id, rev_sha1, actor_name, actor_user';
 
 async function propRevisions(api: Api, qps: QueryPage[], entries: Map<string, Json>, cont: Json): Promise<void> {
-  const db = api.ctx.db;
+  const db = api.db;
   const props = new Set(api.multi('rvprop').length ? api.multi('rvprop') : ['ids', 'timestamp', 'flags', 'comment', 'user']);
   const slots = api.p('rvslots') !== null;
   const withContent = props.has('content');
@@ -265,10 +270,13 @@ async function propRevisions(api: Api, qps: QueryPage[], entries: Map<string, Js
       where.push('actor_name = ?');
       binds.push(normalizeUserName(api.p('rvuser')!) ?? api.p('rvuser'));
     }
-    const { results } = await db
-      .prepare(`SELECT ${cols} FROM revision JOIN actor ON actor_id = rev_actor WHERE ${where.join(' AND ')} ORDER BY rev_id ${newer ? 'ASC' : 'DESC'} LIMIT ?`)
-      .bind(...binds, limit + 1)
-      .all<RevRow>();
+    const results = await runWiki(
+      db.all<RevRow>(
+        `SELECT ${cols} FROM revision JOIN actor ON actor_id = rev_actor WHERE ${where.join(' AND ')} ORDER BY rev_id ${newer ? 'ASC' : 'DESC'} LIMIT ?`,
+        ...binds,
+        limit + 1,
+      ),
+    );
     entries.get(qp.title.key)!.revisions = results.slice(0, limit).map((r) => revisionEntry(api, r, props, slots, section));
     if (results.length > limit) cont.rvcontinue = `${ts(results[limit].rev_timestamp).replace(/\D/g, '')}|${results[limit].rev_id}`;
     return;
@@ -277,10 +285,12 @@ async function propRevisions(api: Api, qps: QueryPage[], entries: Map<string, Js
   // One revision per page: the latest, or those asked for with revids=.
   for (const qp of existing) {
     const ids = qp.revids ?? [qp.page!.page_latest];
-    const { results } = await db
-      .prepare(`SELECT ${cols} FROM revision JOIN actor ON actor_id = rev_actor WHERE rev_id IN (${ids.map(() => '?').join(', ')}) ORDER BY rev_id DESC`)
-      .bind(...ids)
-      .all<RevRow>();
+    const results = await runWiki(
+      db.all<RevRow>(
+        `SELECT ${cols} FROM revision JOIN actor ON actor_id = rev_actor WHERE rev_id IN (${ids.map(() => '?').join(', ')}) ORDER BY rev_id DESC`,
+        ...ids,
+      ),
+    );
     entries.get(qp.title.key)!.revisions = results.map((r) => revisionEntry(api, r, props, slots, section));
   }
 }
@@ -304,11 +314,16 @@ async function listAllPages(api: Api, out: Json, cont: Json): Promise<void> {
   }
   if (filter === 'redirects') where.push('page_is_redirect = 1');
   if (filter === 'nonredirects') where.push('page_is_redirect = 0');
-  const { results } = await api.ctx.db
-    .prepare(`SELECT page_id, page_namespace, page_title FROM page WHERE ${where.join(' AND ')} ORDER BY page_title LIMIT ?`)
-    .bind(...binds, limit + 1)
-    .all<{ page_id: number; page_namespace: number; page_title: string }>();
-  out.allpages = results.slice(0, limit).map((r) => ({ pageid: r.page_id, ns: r.page_namespace, title: Title.make(r.page_namespace, r.page_title).prefixedText }));
+  const results = await runWiki(
+    api.db.all<{ page_id: number; page_namespace: number; page_title: string }>(
+      `SELECT page_id, page_namespace, page_title FROM page WHERE ${where.join(' AND ')} ORDER BY page_title LIMIT ?`,
+      ...binds,
+      limit + 1,
+    ),
+  );
+  out.allpages = results
+    .slice(0, limit)
+    .map((r) => ({ pageid: r.page_id, ns: r.page_namespace, title: Title.make(r.page_namespace, r.page_title).prefixedText }));
   if (results.length > limit) cont.apcontinue = results[limit].page_title;
 }
 
@@ -319,7 +334,10 @@ async function listRecentChanges(api: Api, out: Json, cont: Json): Promise<void>
   const show = new Set(api.multi('rcshow'));
   const where: string[] = [];
   const binds: unknown[] = [];
-  const ns = api.multi('rcnamespace').map(Number).filter((n) => Number.isInteger(n));
+  const ns = api
+    .multi('rcnamespace')
+    .map(Number)
+    .filter((n) => Number.isInteger(n));
   if (ns.length) {
     where.push(`page_namespace IN (${ns.map(() => '?').join(', ')})`);
     binds.push(...ns);
@@ -349,15 +367,16 @@ async function listRecentChanges(api: Api, out: Json, cont: Json): Promise<void>
     where.push(newer ? 'r.rev_timestamp <= ?' : 'r.rev_timestamp >= ?');
     binds.push(newer ? api.p('rcend')!.replace(/Z$/, '.999Z') : api.p('rcend'));
   }
-  const { results } = await api.ctx.db
-    .prepare(
+  const results = await runWiki(
+    api.db.all<RevRow & { old_len: number | null; page_namespace: number; page_title: string }>(
       `SELECT r.rev_id, r.rev_page, r.rev_timestamp, r.rev_comment, r.rev_minor_edit, r.rev_len, r.rev_parent_id, actor_name, actor_user,
          p.rev_len AS old_len, page_namespace, page_title
        FROM revision r JOIN actor ON actor_id = r.rev_actor JOIN page ON page_id = r.rev_page LEFT JOIN revision p ON p.rev_id = r.rev_parent_id
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY r.rev_id ${newer ? 'ASC' : 'DESC'} LIMIT ?`,
-    )
-    .bind(...binds, limit + 1)
-    .all<RevRow & { old_len: number | null; page_namespace: number; page_title: string }>();
+      ...binds,
+      limit + 1,
+    ),
+  );
   out.recentchanges = results.slice(0, limit).map((r) => {
     const e: Json = { type: r.rev_parent_id ? 'edit' : 'new', ns: r.page_namespace };
     if (props.has('title')) e.title = Title.make(r.page_namespace, r.page_title).prefixedText;
@@ -386,10 +405,20 @@ async function listSearch(api: Api, out: Json, cont: Json): Promise<void> {
   const query = required(api, 'srsearch');
   const limit = api.int('srlimit', 10, 500);
   const offset = Math.max(0, Number(api.p('sroffset')) || 0);
-  const nsList = api.multi('srnamespace').map(Number).filter((n) => Number.isInteger(n) && n >= 0);
+  const nsList = api
+    .multi('srnamespace')
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n >= 0);
   const props = new Set(api.multi('srprop').length ? api.multi('srprop') : ['size', 'wordcount', 'timestamp', 'snippet']);
-  const match = buildMatch(api.p('srwhat') === 'title' ? query.split(/\s+/).map((w) => `intitle:${w}`).join(' ') : query);
-  const { total, hits } = match ? await searchText(api.ctx.db, match, { namespaces: nsList.length ? nsList : [0], limit, offset }) : { total: 0, hits: [] };
+  const match = buildMatch(
+    api.p('srwhat') === 'title'
+      ? query
+          .split(/\s+/)
+          .map((w) => `intitle:${w}`)
+          .join(' ')
+      : query,
+  );
+  const { total, hits } = match ? await runWiki(searchText(match, { namespaces: nsList.length ? nsList : [0], limit, offset })) : { total: 0, hits: [] };
   if (new Set(api.multi('srinfo').length ? api.multi('srinfo') : ['totalhits']).has('totalhits')) out.searchinfo = { totalhits: total };
   out.search = hits.map((h) => {
     const e: Json = { ns: h.page_namespace, title: Title.make(h.page_namespace, h.page_title).prefixedText, pageid: h.page_id };
@@ -407,14 +436,17 @@ async function listUserContribs(api: Api, out: Json, cont: Json): Promise<void> 
   if (!names.length) throw new ApiError('missingparam', 'The "ucuser" parameter must be set.');
   const props = new Set(api.multi('ucprop').length ? api.multi('ucprop') : ['ids', 'title', 'timestamp', 'comment', 'size', 'flags']);
   const limit = api.int('uclimit', 10, 500);
-  const actors = (await Promise.all(names.map((n) => getActorByName(api.ctx.db, normalizeUserName(n) ?? n)))).filter((a) => a !== null);
+  const actors = (await runWiki(Effect.forEach(names, (n) => getActorByName(normalizeUserName(n) ?? n)))).flatMap((a) => (Option.isSome(a) ? [a.value] : []));
   if (!actors.length) {
     out.usercontribs = [];
     return;
   }
   const where = [`r.rev_actor IN (${actors.map(() => '?').join(', ')})`];
   const binds: unknown[] = actors.map((a) => a!.actor_id);
-  const ns = api.multi('ucnamespace').map(Number).filter((n) => Number.isInteger(n));
+  const ns = api
+    .multi('ucnamespace')
+    .map(Number)
+    .filter((n) => Number.isInteger(n));
   if (ns.length) {
     where.push(`page_namespace IN (${ns.map(() => '?').join(', ')})`);
     binds.push(...ns);
@@ -425,15 +457,16 @@ async function listUserContribs(api: Api, out: Json, cont: Json): Promise<void> 
     where.push(newer ? 'r.rev_id >= ?' : 'r.rev_id <= ?');
     binds.push(continueId);
   }
-  const { results } = await api.ctx.db
-    .prepare(
+  const results = await runWiki(
+    api.db.all<RevRow & { page_namespace: number; page_title: string; page_latest: number }>(
       `SELECT r.rev_id, r.rev_page, r.rev_timestamp, r.rev_comment, r.rev_minor_edit, r.rev_len, r.rev_parent_id, actor_name, actor_user,
          page_namespace, page_title, page_latest
        FROM revision r JOIN actor ON actor_id = r.rev_actor JOIN page ON page_id = r.rev_page
        WHERE ${where.join(' AND ')} ORDER BY r.rev_id ${newer ? 'ASC' : 'DESC'} LIMIT ?`,
-    )
-    .bind(...binds, limit + 1)
-    .all<RevRow & { page_namespace: number; page_title: string; page_latest: number }>();
+      ...binds,
+      limit + 1,
+    ),
+  );
   out.usercontribs = results.slice(0, limit).map((r) => {
     const e: Json = { userid: r.actor_user ?? 0, user: r.actor_name };
     if (props.has('ids')) Object.assign(e, { pageid: r.rev_page, revid: r.rev_id, parentid: r.rev_parent_id });
@@ -442,8 +475,9 @@ async function listUserContribs(api: Api, out: Json, cont: Json): Promise<void> 
     if (props.has('timestamp')) e.timestamp = ts(r.rev_timestamp);
     if (props.has('flags')) {
       const flags = { new: !r.rev_parent_id, minor: !!r.rev_minor_edit, top: r.rev_id === r.page_latest };
-      for (const [k, v] of Object.entries(flags)) if (api.v2) e[k] = v;
-      else if (v) e[k] = '';
+      for (const [k, v] of Object.entries(flags))
+        if (api.v2) e[k] = v;
+        else if (v) e[k] = '';
     }
     if (props.has('comment')) e.comment = r.rev_comment;
     if (props.has('size')) e.size = r.rev_len;
@@ -505,17 +539,28 @@ async function metaSiteinfo(api: Api, out: Json): Promise<void> {
     ];
   }
   if (props.has('statistics')) {
-    const db = api.ctx.db;
-    const [pages, articles, edits, users, images, admins] = await db.batch<{ n: number }>([
-      db.prepare('SELECT count(*) AS n FROM page'),
-      db.prepare('SELECT count(*) AS n FROM page WHERE page_namespace = 0 AND page_is_redirect = 0'),
-      db.prepare('SELECT count(*) AS n FROM revision'),
-      db.prepare('SELECT count(*) AS n FROM user'),
-      db.prepare('SELECT count(*) AS n FROM image'),
-      db.prepare("SELECT count(*) AS n FROM user_groups WHERE ug_group = 'sysop'"),
-    ]);
+    const db = api.db;
+    const [pages, articles, edits, users, images, admins] = await runWiki(
+      db.batch<{ n: number }>([
+        db.prepare('SELECT count(*) AS n FROM page'),
+        db.prepare('SELECT count(*) AS n FROM page WHERE page_namespace = 0 AND page_is_redirect = 0'),
+        db.prepare('SELECT count(*) AS n FROM revision'),
+        db.prepare('SELECT count(*) AS n FROM user'),
+        db.prepare('SELECT count(*) AS n FROM image'),
+        db.prepare("SELECT count(*) AS n FROM user_groups WHERE ug_group = 'sysop'"),
+      ]),
+    );
     const n = (r: D1Result<{ n: number }>) => r.results[0]?.n ?? 0;
-    out.statistics = { pages: n(pages), articles: n(articles), edits: n(edits), images: n(images), users: n(users), activeusers: 0, admins: n(admins), jobs: 0 };
+    out.statistics = {
+      pages: n(pages),
+      articles: n(articles),
+      edits: n(edits),
+      images: n(images),
+      users: n(users),
+      activeusers: 0,
+      admins: n(admins),
+      jobs: 0,
+    };
   }
   if (props.has('interwikimap')) {
     out.interwikimap = Object.entries(config.interwiki).map(([prefix, url]) => ({ prefix, url }));
@@ -532,8 +577,14 @@ async function metaUserinfo(api: Api, out: Json): Promise<void> {
   if (props.has('editcount') && !user.isAnon) info.editcount = user.editCount;
   if (props.has('registrationdate') && !user.isAnon) info.registrationdate = user.registration ? ts(user.registration) : null;
   if (props.has('blockinfo')) {
-    const block = await getActiveBlock(api.ctx.db, user.isAnon ? null : user.id, user.ip);
-    if (block) Object.assign(info, { blockid: block.bl_id, blockedby: block.by_name, blockreason: block.bl_reason, blockexpiry: block.bl_expiry ? ts(block.bl_expiry) : 'infinite' });
+    const block = Option.getOrNull(await runWiki(getActiveBlock(user.isAnon ? null : user.id, user.ip)));
+    if (block)
+      Object.assign(info, {
+        blockid: block.bl_id,
+        blockedby: block.by_name,
+        blockreason: block.bl_reason,
+        blockexpiry: block.bl_expiry ? ts(block.bl_expiry) : 'infinite',
+      });
   }
   out.userinfo = info;
 }
@@ -580,7 +631,7 @@ async function actionQuery(api: Api): Promise<Json> {
     for (const inv of invalid) keyed.push([String(missingId--), inv]);
     if (api.v2) {
       // formatversion=2 lists missing pages first, then by page ID.
-      query.pages = keyed.sort(([a], [b]) => (Number(a) < 0) !== (Number(b) < 0) ? (Number(a) < 0 ? -1 : 1) : Number(a) - Number(b)).map(([, e]) => e);
+      query.pages = keyed.sort(([a], [b]) => (Number(a) < 0 !== Number(b) < 0 ? (Number(a) < 0 ? -1 : 1) : Number(a) - Number(b))).map(([, e]) => e);
     } else {
       query.pages = Object.fromEntries(keyed);
     }
@@ -596,8 +647,11 @@ async function actionQuery(api: Api): Promise<Json> {
 
 async function actionParse(api: Api): Promise<Json> {
   const ctx = api.ctx;
-  const db = ctx.db;
-  const props = new Set(api.multi('prop').length ? api.multi('prop') : ['text', 'categories', 'links', 'templates', 'images', 'externallinks', 'sections', 'revid', 'displaytitle', 'properties', 'parsewarnings']);
+  const props = new Set(
+    api.multi('prop').length
+      ? api.multi('prop')
+      : ['text', 'categories', 'links', 'templates', 'images', 'externallinks', 'sections', 'revid', 'displaytitle', 'properties', 'parsewarnings'],
+  );
   let title: Title;
   let text: string;
   let revid: number | null = null;
@@ -606,25 +660,25 @@ async function actionParse(api: Api): Promise<Json> {
   if (api.p('page') !== null || api.p('pageid') !== null || api.p('oldid') !== null) {
     let page: PageRow | null;
     if (api.p('oldid') !== null) {
-      const rev = await getRevision(db, Number(api.p('oldid')));
+      const rev = Option.getOrNull(await runWiki(getRevision(Number(api.p('oldid')))));
       if (!rev) throw new ApiError('nosuchrevid', `There is no revision with ID ${api.p('oldid')}.`);
-      page = await getPageById(db, rev.rev_page);
+      page = Option.getOrNull(await runWiki(getPageById(rev.rev_page)));
       revid = rev.rev_id;
       text = rev.rev_content ?? '';
     } else {
-      if (api.p('pageid') !== null) page = await getPageById(db, Number(api.p('pageid')));
+      if (api.p('pageid') !== null) page = Option.getOrNull(await runWiki(getPageById(Number(api.p('pageid')))));
       else {
         const t = Title.newFromText(api.p('page')!);
         if (!t || !t.canExist) throw new ApiError('invalidtitle', `Bad title "${api.p('page')}".`);
-        page = await getPage(db, t);
+        page = Option.getOrNull(await runWiki(getPage(t)));
       }
       if (!page) throw new ApiError('missingtitle', "The page you specified doesn't exist.");
       if (api.has('redirects') && page.page_is_redirect) {
-        const target = getRedirectTarget((await getRevision(db, page.page_latest))?.rev_content ?? '');
-        const targetPage = target?.canExist ? await getPage(db, target) : null;
+        const target = getRedirectTarget(Option.getOrNull(await runWiki(getRevision(page.page_latest)))?.rev_content ?? '');
+        const targetPage = target?.canExist ? Option.getOrNull(await runWiki(getPage(target))) : null;
         if (targetPage) page = targetPage;
       }
-      const rev = await getRevision(db, page.page_latest);
+      const rev = Option.getOrNull(await runWiki(getRevision(page.page_latest)));
       revid = page.page_latest;
       text = rev?.rev_content ?? '';
     }
@@ -645,17 +699,17 @@ async function actionParse(api: Api): Promise<Json> {
     if (s === null) throw new ApiError('nosuchsection', `There is no section ${sectionParam}.`);
     text = s;
   }
-  if (api.has('pst') || api.has('onlypst')) text = await pst(ctx, text, title);
+  if (api.has('pst') || api.has('onlypst')) text = await runWiki(pst(ctx, text, title));
   if (api.has('onlypst')) return { parse: { title: title.prefixedText, text: api.v2 ? text : { '*': text } } };
 
-  const out = await render(ctx, text, title, !api.has('disableeditsection') && revid !== null);
+  const out = await runWiki(render(ctx, text, title, !api.has('disableeditsection') && revid !== null));
   const result: Json = { title: title.prefixedText, pageid: pageid ?? 0 };
   if (props.has('revid') && revid !== null) result.revid = revid;
   if (props.has('text')) {
     const html = `<div class="mw-content-ltr mw-parser-output" lang="en" dir="ltr">${out.html}</div>`;
     result.text = api.v2 ? html : { '*': html };
   }
-  const exists = await pagesExist(db, [...out.links, ...out.templates, ...out.categories].filter((t) => t.canExist));
+  const exists = await runWiki(pagesExist([...out.links, ...out.templates, ...out.categories].filter((t) => t.canExist)));
   const titleEntry = (t: Title) => {
     const e: Json = { ns: t.ns };
     if (exists.has(t.key)) e.exists = api.t();
@@ -714,32 +768,34 @@ async function actionEdit(api: Api): Promise<Json> {
   mustPost(api, 'edit');
   checkToken(api);
   const ctx = api.ctx;
-  const db = ctx.db;
+  const db = api.db;
   let title: Title | null;
   if (api.p('pageid') !== null) {
-    const p = await getPageById(db, Number(api.p('pageid')));
+    const p = Option.getOrNull(await runWiki(getPageById(Number(api.p('pageid')))));
     if (!p) throw new ApiError('nosuchpageid', `There is no page with ID ${api.p('pageid')}.`);
     title = Title.make(p.page_namespace, p.page_title);
   } else {
     title = Title.newFromText(required(api, 'title'));
   }
   if (!title || !title.canExist) throw new ApiError('invalidtitle', `Bad title "${api.p('title')}".`);
-  const page = await getPage(db, title);
-  const latest = page ? await getRevision(db, page.page_latest) : null;
+  const page = Option.getOrNull(await runWiki(getPage(title)));
+  const latest = page ? Option.getOrNull(await runWiki(getRevision(page.page_latest))) : null;
 
-  const errors = await editPermissionErrors(db, ctx.user, title, page);
+  const errors = await runWiki(editPermissionErrors(ctx.user, title, page));
   if (errors.length) throw new ApiError(PERMISSION_CODES[errors[0].code] ?? 'permissiondenied', errors[0].message);
   if (api.has('createonly') && page) throw new ApiError('articleexists', 'The article you tried to create has been created already.');
   if (api.has('nocreate') && !page) throw new ApiError('missingtitle', "The page you specified doesn't exist.");
 
   const section = api.p('section') ?? '';
-  if (section !== '' && section !== 'new' && !/^\d+$/.test(section)) throw new ApiError('invalidsection', 'The section parameter must be a valid section ID or "new".');
+  if (section !== '' && section !== 'new' && !/^\d+$/.test(section))
+    throw new ApiError('invalidsection', 'The section parameter must be a valid section ID or "new".');
   let text = api.p('text');
   const append = api.p('appendtext');
   const prepend = api.p('prependtext');
-  if (text === null && append === null && prepend === null) throw new ApiError('missingparam', 'One of the parameters "text", "appendtext" and "prependtext" is required.');
+  if (text === null && append === null && prepend === null)
+    throw new ApiError('missingparam', 'One of the parameters "text", "appendtext" and "prependtext" is required.');
   if (append !== null || prepend !== null) {
-    let current = section === 'new' ? text ?? '' : latest?.rev_content ?? '';
+    let current = section === 'new' ? (text ?? '') : (latest?.rev_content ?? '');
     if (section !== '' && section !== 'new') {
       const s = getSection(current, Number(section));
       if (s === null) throw new ApiError('nosuchsection', `There is no section ${section}.`);
@@ -753,27 +809,30 @@ async function actionEdit(api: Api): Promise<Json> {
   const baserevid = Number(api.p('baserevid')) || 0;
   const basetimestamp = api.p('basetimestamp');
   if (baserevid) {
-    const rev = await getRevision(db, baserevid, false);
+    const rev = Option.getOrNull(await runWiki(getRevision(baserevid, false)));
     if (!rev || (page && rev.rev_page !== page.page_id)) throw new ApiError('nosuchrevid', `There is no revision with ID ${baserevid}.`);
     baseRevId = baserevid;
   } else if (basetimestamp && page) {
-    const row = await db
-      .prepare('SELECT rev_id FROM revision WHERE rev_page = ? AND rev_timestamp < ? ORDER BY rev_timestamp DESC, rev_id DESC LIMIT 1')
-      .bind(page.page_id, basetimestamp.replace(/Z$/, '.999Z'))
-      .first<{ rev_id: number }>();
-    if (row) baseRevId = row.rev_id;
+    const row = await runWiki(
+      db.first<{ rev_id: number }>(
+        'SELECT rev_id FROM revision WHERE rev_page = ? AND rev_timestamp < ? ORDER BY rev_timestamp DESC, rev_id DESC LIMIT 1',
+        page.page_id,
+        basetimestamp.replace(/Z$/, '.999Z'),
+      ),
+    );
+    if (Option.isSome(row)) baseRevId = row.value.rev_id;
   } else if ((basetimestamp || api.p('starttimestamp')) && !page && !api.has('recreate')) {
     // The page was there when the client started: it has been deleted since.
-    const deleted = await db.prepare('SELECT 1 FROM archive WHERE ar_namespace = ? AND ar_title = ? LIMIT 1').bind(title.ns, title.dbKey).first();
-    if (deleted && basetimestamp) throw new ApiError('pagedeleted', 'The page has been deleted since you fetched its timestamp.');
+    const deleted = await runWiki(db.first('SELECT 1 FROM archive WHERE ar_namespace = ? AND ar_title = ? LIMIT 1', title.ns, title.dbKey));
+    if (Option.isSome(deleted) && basetimestamp) throw new ApiError('pagedeleted', 'The page has been deleted since you fetched its timestamp.');
   }
 
   const watchParam = api.p('watchlist') ?? 'preferences';
   const watch = ctx.user.isAnon ? undefined : watchParam === 'watch' ? true : watchParam === 'unwatch' ? false : watchParam === 'nochange' ? undefined : true;
-  const summary = section === 'new' ? api.p('sectiontitle') ?? api.p('summary') ?? '' : api.p('summary') ?? '';
+  const summary = section === 'new' ? (api.p('sectiontitle') ?? api.p('summary') ?? '') : (api.p('summary') ?? '');
   const minor = api.has('minor') && !api.has('notminor') && !ctx.user.isAnon && can(ctx.user, 'minoredit') && !!page;
 
-  const result = await performEdit(ctx, title, { text: text ?? '', summary, minor, baseRevId, section, watch }, page, latest);
+  const result = await runWiki(performEdit(ctx, title, { text: text ?? '', summary, minor, baseRevId, section, watch }, page, latest));
   if (result.status === 'error') {
     if (result.code === 'captcha') {
       return { edit: { result: 'Failure', captcha: { type: 'turnstile', mime: 'text/html', id: 'cf-turnstile-response' } } };
@@ -799,7 +858,7 @@ async function actionLogin(api: Api): Promise<Json> {
   const token = api.p('lgtoken');
   if (!token) return { login: { result: 'NeedToken', token: tokenValue(api.ctx) } };
   if (!checkCsrf(api.ctx.astro.cookies, token.replace(/\+\\$/, ''))) return { login: { result: 'WrongToken' } };
-  const res = await tryLogin(api.ctx, required(api, 'lgname'), api.p('lgpassword') ?? '');
+  const res = await runWiki(tryLogin(api.ctx, required(api, 'lgname'), api.p('lgpassword') ?? ''));
   if (!res.ok) return { login: { result: 'Failed', reason: res.message } };
   return { login: { result: 'Success', lguserid: res.user.user_id, lgusername: res.user.user_name } };
 }
@@ -807,7 +866,7 @@ async function actionLogin(api: Api): Promise<Json> {
 async function actionClientLogin(api: Api): Promise<Json> {
   mustPost(api, 'clientlogin');
   checkToken(api, 'logintoken');
-  const res = await tryLogin(api.ctx, required(api, 'username'), api.p('password') ?? '');
+  const res = await runWiki(tryLogin(api.ctx, required(api, 'username'), api.p('password') ?? ''));
   if (!res.ok) return { clientlogin: { status: 'FAIL', message: res.message, messagecode: res.code === 'throttled' ? 'login-throttled' : 'wrongpassword' } };
   return { clientlogin: { status: 'PASS', username: res.user.user_name } };
 }
@@ -859,6 +918,7 @@ export async function handleApi(context: APIContext): Promise<Response> {
 
   const api: Api = {
     ctx,
+    db: await runWiki(Database),
     v2,
     p: param,
     // MediaWiki booleans are true when present, whatever the value.
@@ -883,11 +943,16 @@ export async function handleApi(context: APIContext): Promise<Response> {
     const assert = param('assert');
     if (assert === 'user' && ctx.user.isAnon) throw new ApiError('assertuserfailed', 'You are no longer logged in, so the action could not be completed.');
     if (assert === 'anon' && !ctx.user.isAnon) throw new ApiError('assertanonfailed', 'You are logged in. The action could not be completed.');
-    if (assert === 'bot' && !ctx.user.effectiveGroups.includes('bot')) throw new ApiError('assertbotfailed', 'You do not have the "bot" right, so the action could not be completed.');
+    if (assert === 'bot' && !ctx.user.effectiveGroups.includes('bot'))
+      throw new ApiError('assertbotfailed', 'You do not have the "bot" right, so the action could not be completed.');
     // maxlag is accepted and ignored: D1 has no replication lag to report.
     const handler = ACTIONS[action];
     if (!handler) throw new ApiError('badvalue', `Unrecognized value for parameter "action": ${action}.`);
-    if (!can(ctx.user, 'read') && !['login', 'clientlogin', 'logout'].includes(action) && !(action === 'query' && api.multi('meta').every((m) => m === 'tokens' || m === 'siteinfo') && !api.multi('list').length && !api.multi('prop').length)) {
+    if (
+      !can(ctx.user, 'read') &&
+      !['login', 'clientlogin', 'logout'].includes(action) &&
+      !(action === 'query' && api.multi('meta').every((m) => m === 'tokens' || m === 'siteinfo') && !api.multi('list').length && !api.multi('prop').length)
+    ) {
       throw new ApiError('readapidenied', 'You need read permission to use this module.');
     }
     body = await handler(api);

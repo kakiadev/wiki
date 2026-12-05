@@ -2,8 +2,8 @@
 import Page from '../../components/Page.astro';
 import { handleRequest } from '../../wiki/dispatch';
 
-const { ctx, result } = await handleRequest(Astro, Astro.params.title ?? '');
+const { ctx, result, watched } = await handleRequest(Astro, Astro.params.title ?? '');
 if (result instanceof Response) return result;
 if (result.status) Astro.response.status = result.status;
 ---
-<Page view={result} ctx={ctx} />
+<Page view={result} ctx={ctx} watched={watched} />
