@@ -11,7 +11,6 @@ import { NS, Title } from '../wiki/title';
 import { can } from '../wiki/user';
 import { specialPage, userPage, userTalkPage } from '../wiki/format';
 import { formatDate } from '../wiki/time';
-import { isWatched } from '../wiki/watchlist';
 import { fileStore } from '../wiki/files';
 import Article from './views/Article.astro';
 import Missing from './views/Missing.astro';
@@ -27,10 +26,11 @@ import Message from './views/Message.astro';
 interface Props {
   view: View;
   ctx: Ctx;
+  /** Does the user watch the page shown? null when there's no watch star. */
+  watched: boolean | null;
 }
-const { view, ctx } = Astro.props;
+const { view, ctx, watched } = Astro.props;
 const user = ctx.user;
-const watched = view.title && !view.title.isSpecial && view.title.canExist && !user.isAnon ? await isWatched(ctx.db, user.id, view.title) : null;
 const title = view.title;
 const mainPage = Title.newFromText(config.mainPage)!;
 

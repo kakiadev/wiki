@@ -9,7 +9,8 @@ export interface RecordedStatement {
   params: unknown[];
 }
 
-export type QueryHandler = (sql: string, params: unknown[]) => unknown[] | Error;
+/** Rows for a query, an Error to throw, or `{ changes }` for a write. */
+export type QueryHandler = (sql: string, params: unknown[]) => unknown[] | Error | { changes: number };
 
 export function fakeD1(handler: QueryHandler = () => []) {
   const log: RecordedStatement[] = [];
@@ -19,23 +20,28 @@ export function fakeD1(handler: QueryHandler = () => []) {
     if (rows instanceof Error) throw rows;
     return rows;
   };
+  const rowsOf = (sql: string, params: unknown[]) => {
+    const r = answer(sql, params);
+    return Array.isArray(r) ? r : [];
+  };
+  const changesOf = (sql: string, params: unknown[]) => {
+    const r = answer(sql, params);
+    return Array.isArray(r) ? 1 : r.changes;
+  };
   const statement = (sql: string, params: unknown[] = []) => ({
     sql,
     params,
     bind: (...p: unknown[]) => statement(sql, p),
-    first: async () => answer(sql, params)[0] ?? null,
-    all: async () => ({ results: answer(sql, params), success: true, meta: {} }),
-    run: async () => {
-      answer(sql, params);
-      return { results: [], success: true, meta: { changes: 1 } };
-    },
+    first: async () => rowsOf(sql, params)[0] ?? null,
+    all: async () => ({ results: rowsOf(sql, params), success: true, meta: {} }),
+    run: async () => ({ results: [], success: true, meta: { changes: changesOf(sql, params) } }),
   });
   const d1 = {
     prepare: (sql: string) => statement(sql),
     batch: async (statements: ReturnType<typeof statement>[]) =>
       statements.map((s) => {
-        answer(s.sql, s.params);
-        return { results: [], success: true, meta: {} };
+        const r = answer(s.sql, s.params);
+        return Array.isArray(r) ? { results: r, success: true, meta: { changes: 1 } } : { results: [], success: true, meta: { changes: r.changes } };
       }),
   };
   return { d1: d1 as unknown as D1Database, log };

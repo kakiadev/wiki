@@ -1,12 +1,9 @@
 import type { AstroGlobal } from 'astro';
-import { env } from 'cloudflare:workers';
 import { checkCsrf } from './auth';
-import type { DB } from './db';
 import type { WikiUser } from './user';
 
 export interface Ctx {
   astro: AstroGlobal;
-  db: DB;
   user: WikiUser;
   csrfToken: string;
   url: URL;
@@ -33,7 +30,6 @@ export async function makeContext(astro: AstroGlobal): Promise<Ctx> {
   const url = astro.url;
   return {
     astro,
-    db: env.DB,
     user: astro.locals.user,
     csrfToken: astro.locals.csrfToken,
     url,
