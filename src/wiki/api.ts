@@ -173,7 +173,9 @@ function contentFields(api: Api, content: string, slots: boolean): Json {
     else main['*'] = content;
     return { slots: { main } };
   }
-  return api.v2 ? { contentformat: 'text/x-wiki', contentmodel: 'wikitext', content } : { contentformat: 'text/x-wiki', contentmodel: 'wikitext', '*': content };
+  return api.v2
+    ? { contentformat: 'text/x-wiki', contentmodel: 'wikitext', content }
+    : { contentformat: 'text/x-wiki', contentmodel: 'wikitext', '*': content };
 }
 
 interface RevRow {
@@ -308,7 +310,9 @@ async function listAllPages(api: Api, out: Json, cont: Json): Promise<void> {
     .prepare(`SELECT page_id, page_namespace, page_title FROM page WHERE ${where.join(' AND ')} ORDER BY page_title LIMIT ?`)
     .bind(...binds, limit + 1)
     .all<{ page_id: number; page_namespace: number; page_title: string }>();
-  out.allpages = results.slice(0, limit).map((r) => ({ pageid: r.page_id, ns: r.page_namespace, title: Title.make(r.page_namespace, r.page_title).prefixedText }));
+  out.allpages = results
+    .slice(0, limit)
+    .map((r) => ({ pageid: r.page_id, ns: r.page_namespace, title: Title.make(r.page_namespace, r.page_title).prefixedText }));
   if (results.length > limit) cont.apcontinue = results[limit].page_title;
 }
 
@@ -319,7 +323,10 @@ async function listRecentChanges(api: Api, out: Json, cont: Json): Promise<void>
   const show = new Set(api.multi('rcshow'));
   const where: string[] = [];
   const binds: unknown[] = [];
-  const ns = api.multi('rcnamespace').map(Number).filter((n) => Number.isInteger(n));
+  const ns = api
+    .multi('rcnamespace')
+    .map(Number)
+    .filter((n) => Number.isInteger(n));
   if (ns.length) {
     where.push(`page_namespace IN (${ns.map(() => '?').join(', ')})`);
     binds.push(...ns);
@@ -386,9 +393,19 @@ async function listSearch(api: Api, out: Json, cont: Json): Promise<void> {
   const query = required(api, 'srsearch');
   const limit = api.int('srlimit', 10, 500);
   const offset = Math.max(0, Number(api.p('sroffset')) || 0);
-  const nsList = api.multi('srnamespace').map(Number).filter((n) => Number.isInteger(n) && n >= 0);
+  const nsList = api
+    .multi('srnamespace')
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n >= 0);
   const props = new Set(api.multi('srprop').length ? api.multi('srprop') : ['size', 'wordcount', 'timestamp', 'snippet']);
-  const match = buildMatch(api.p('srwhat') === 'title' ? query.split(/\s+/).map((w) => `intitle:${w}`).join(' ') : query);
+  const match = buildMatch(
+    api.p('srwhat') === 'title'
+      ? query
+          .split(/\s+/)
+          .map((w) => `intitle:${w}`)
+          .join(' ')
+      : query,
+  );
   const { total, hits } = match ? await searchText(api.ctx.db, match, { namespaces: nsList.length ? nsList : [0], limit, offset }) : { total: 0, hits: [] };
   if (new Set(api.multi('srinfo').length ? api.multi('srinfo') : ['totalhits']).has('totalhits')) out.searchinfo = { totalhits: total };
   out.search = hits.map((h) => {
@@ -414,7 +431,10 @@ async function listUserContribs(api: Api, out: Json, cont: Json): Promise<void> 
   }
   const where = [`r.rev_actor IN (${actors.map(() => '?').join(', ')})`];
   const binds: unknown[] = actors.map((a) => a!.actor_id);
-  const ns = api.multi('ucnamespace').map(Number).filter((n) => Number.isInteger(n));
+  const ns = api
+    .multi('ucnamespace')
+    .map(Number)
+    .filter((n) => Number.isInteger(n));
   if (ns.length) {
     where.push(`page_namespace IN (${ns.map(() => '?').join(', ')})`);
     binds.push(...ns);
@@ -442,8 +462,9 @@ async function listUserContribs(api: Api, out: Json, cont: Json): Promise<void> 
     if (props.has('timestamp')) e.timestamp = ts(r.rev_timestamp);
     if (props.has('flags')) {
       const flags = { new: !r.rev_parent_id, minor: !!r.rev_minor_edit, top: r.rev_id === r.page_latest };
-      for (const [k, v] of Object.entries(flags)) if (api.v2) e[k] = v;
-      else if (v) e[k] = '';
+      for (const [k, v] of Object.entries(flags))
+        if (api.v2) e[k] = v;
+        else if (v) e[k] = '';
     }
     if (props.has('comment')) e.comment = r.rev_comment;
     if (props.has('size')) e.size = r.rev_len;
@@ -515,7 +536,16 @@ async function metaSiteinfo(api: Api, out: Json): Promise<void> {
       db.prepare("SELECT count(*) AS n FROM user_groups WHERE ug_group = 'sysop'"),
     ]);
     const n = (r: D1Result<{ n: number }>) => r.results[0]?.n ?? 0;
-    out.statistics = { pages: n(pages), articles: n(articles), edits: n(edits), images: n(images), users: n(users), activeusers: 0, admins: n(admins), jobs: 0 };
+    out.statistics = {
+      pages: n(pages),
+      articles: n(articles),
+      edits: n(edits),
+      images: n(images),
+      users: n(users),
+      activeusers: 0,
+      admins: n(admins),
+      jobs: 0,
+    };
   }
   if (props.has('interwikimap')) {
     out.interwikimap = Object.entries(config.interwiki).map(([prefix, url]) => ({ prefix, url }));
@@ -533,7 +563,13 @@ async function metaUserinfo(api: Api, out: Json): Promise<void> {
   if (props.has('registrationdate') && !user.isAnon) info.registrationdate = user.registration ? ts(user.registration) : null;
   if (props.has('blockinfo')) {
     const block = await getActiveBlock(api.ctx.db, user.isAnon ? null : user.id, user.ip);
-    if (block) Object.assign(info, { blockid: block.bl_id, blockedby: block.by_name, blockreason: block.bl_reason, blockexpiry: block.bl_expiry ? ts(block.bl_expiry) : 'infinite' });
+    if (block)
+      Object.assign(info, {
+        blockid: block.bl_id,
+        blockedby: block.by_name,
+        blockreason: block.bl_reason,
+        blockexpiry: block.bl_expiry ? ts(block.bl_expiry) : 'infinite',
+      });
   }
   out.userinfo = info;
 }
@@ -580,7 +616,7 @@ async function actionQuery(api: Api): Promise<Json> {
     for (const inv of invalid) keyed.push([String(missingId--), inv]);
     if (api.v2) {
       // formatversion=2 lists missing pages first, then by page ID.
-      query.pages = keyed.sort(([a], [b]) => (Number(a) < 0) !== (Number(b) < 0) ? (Number(a) < 0 ? -1 : 1) : Number(a) - Number(b)).map(([, e]) => e);
+      query.pages = keyed.sort(([a], [b]) => (Number(a) < 0 !== Number(b) < 0 ? (Number(a) < 0 ? -1 : 1) : Number(a) - Number(b))).map(([, e]) => e);
     } else {
       query.pages = Object.fromEntries(keyed);
     }
@@ -597,7 +633,11 @@ async function actionQuery(api: Api): Promise<Json> {
 async function actionParse(api: Api): Promise<Json> {
   const ctx = api.ctx;
   const db = ctx.db;
-  const props = new Set(api.multi('prop').length ? api.multi('prop') : ['text', 'categories', 'links', 'templates', 'images', 'externallinks', 'sections', 'revid', 'displaytitle', 'properties', 'parsewarnings']);
+  const props = new Set(
+    api.multi('prop').length
+      ? api.multi('prop')
+      : ['text', 'categories', 'links', 'templates', 'images', 'externallinks', 'sections', 'revid', 'displaytitle', 'properties', 'parsewarnings'],
+  );
   let title: Title;
   let text: string;
   let revid: number | null = null;
@@ -655,7 +695,10 @@ async function actionParse(api: Api): Promise<Json> {
     const html = `<div class="mw-content-ltr mw-parser-output" lang="en" dir="ltr">${out.html}</div>`;
     result.text = api.v2 ? html : { '*': html };
   }
-  const exists = await pagesExist(db, [...out.links, ...out.templates, ...out.categories].filter((t) => t.canExist));
+  const exists = await pagesExist(
+    db,
+    [...out.links, ...out.templates, ...out.categories].filter((t) => t.canExist),
+  );
   const titleEntry = (t: Title) => {
     const e: Json = { ns: t.ns };
     if (exists.has(t.key)) e.exists = api.t();
@@ -733,13 +776,15 @@ async function actionEdit(api: Api): Promise<Json> {
   if (api.has('nocreate') && !page) throw new ApiError('missingtitle', "The page you specified doesn't exist.");
 
   const section = api.p('section') ?? '';
-  if (section !== '' && section !== 'new' && !/^\d+$/.test(section)) throw new ApiError('invalidsection', 'The section parameter must be a valid section ID or "new".');
+  if (section !== '' && section !== 'new' && !/^\d+$/.test(section))
+    throw new ApiError('invalidsection', 'The section parameter must be a valid section ID or "new".');
   let text = api.p('text');
   const append = api.p('appendtext');
   const prepend = api.p('prependtext');
-  if (text === null && append === null && prepend === null) throw new ApiError('missingparam', 'One of the parameters "text", "appendtext" and "prependtext" is required.');
+  if (text === null && append === null && prepend === null)
+    throw new ApiError('missingparam', 'One of the parameters "text", "appendtext" and "prependtext" is required.');
   if (append !== null || prepend !== null) {
-    let current = section === 'new' ? text ?? '' : latest?.rev_content ?? '';
+    let current = section === 'new' ? (text ?? '') : (latest?.rev_content ?? '');
     if (section !== '' && section !== 'new') {
       const s = getSection(current, Number(section));
       if (s === null) throw new ApiError('nosuchsection', `There is no section ${section}.`);
@@ -770,7 +815,7 @@ async function actionEdit(api: Api): Promise<Json> {
 
   const watchParam = api.p('watchlist') ?? 'preferences';
   const watch = ctx.user.isAnon ? undefined : watchParam === 'watch' ? true : watchParam === 'unwatch' ? false : watchParam === 'nochange' ? undefined : true;
-  const summary = section === 'new' ? api.p('sectiontitle') ?? api.p('summary') ?? '' : api.p('summary') ?? '';
+  const summary = section === 'new' ? (api.p('sectiontitle') ?? api.p('summary') ?? '') : (api.p('summary') ?? '');
   const minor = api.has('minor') && !api.has('notminor') && !ctx.user.isAnon && can(ctx.user, 'minoredit') && !!page;
 
   const result = await performEdit(ctx, title, { text: text ?? '', summary, minor, baseRevId, section, watch }, page, latest);
@@ -883,11 +928,16 @@ export async function handleApi(context: APIContext): Promise<Response> {
     const assert = param('assert');
     if (assert === 'user' && ctx.user.isAnon) throw new ApiError('assertuserfailed', 'You are no longer logged in, so the action could not be completed.');
     if (assert === 'anon' && !ctx.user.isAnon) throw new ApiError('assertanonfailed', 'You are logged in. The action could not be completed.');
-    if (assert === 'bot' && !ctx.user.effectiveGroups.includes('bot')) throw new ApiError('assertbotfailed', 'You do not have the "bot" right, so the action could not be completed.');
+    if (assert === 'bot' && !ctx.user.effectiveGroups.includes('bot'))
+      throw new ApiError('assertbotfailed', 'You do not have the "bot" right, so the action could not be completed.');
     // maxlag is accepted and ignored: D1 has no replication lag to report.
     const handler = ACTIONS[action];
     if (!handler) throw new ApiError('badvalue', `Unrecognized value for parameter "action": ${action}.`);
-    if (!can(ctx.user, 'read') && !['login', 'clientlogin', 'logout'].includes(action) && !(action === 'query' && api.multi('meta').every((m) => m === 'tokens' || m === 'siteinfo') && !api.multi('list').length && !api.multi('prop').length)) {
+    if (
+      !can(ctx.user, 'read') &&
+      !['login', 'clientlogin', 'logout'].includes(action) &&
+      !(action === 'query' && api.multi('meta').every((m) => m === 'tokens' || m === 'siteinfo') && !api.multi('list').length && !api.multi('prop').length)
+    ) {
       throw new ApiError('readapidenied', 'You need read permission to use this module.');
     }
     body = await handler(api);

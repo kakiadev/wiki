@@ -8,8 +8,23 @@
 import { updatePageLinks, render } from './actions';
 import type { Ctx } from './context';
 import {
-  assertStatement, byteLength, countArchived, getArchivedRevision, getArchivedRevisions, getLogs, getOrCreateActor, getPage,
-  getRestriction, getRevision, isAssertFailure, listArchivedTitles, logStatement, pagesExist, sha1Hex, type DB, type PageRow,
+  assertStatement,
+  byteLength,
+  countArchived,
+  getArchivedRevision,
+  getArchivedRevisions,
+  getLogs,
+  getOrCreateActor,
+  getPage,
+  getRestriction,
+  getRevision,
+  isAssertFailure,
+  listArchivedTitles,
+  logStatement,
+  pagesExist,
+  sha1Hex,
+  type DB,
+  type PageRow,
 } from './db';
 import { formatComment, link, logListHtml, specialPage, userLinkHtml } from './format';
 import { escapeHtml } from './html';
@@ -112,7 +127,12 @@ export async function deleteAction(ctx: Ctx, title: Title): Promise<View | Respo
   if (!can(ctx.user, 'delete')) return errorView('Permission error', 'You do not have permission to delete pages.', 403, title);
   const page = await getPage(db, title);
   if (!page) {
-    return errorView('Action failed', `Could not delete the page "${escapeHtml(title.prefixedText)}". It may have already been deleted by someone else.`, 404, title);
+    return errorView(
+      'Action failed',
+      `Could not delete the page "${escapeHtml(title.prefixedText)}". It may have already been deleted by someone else.`,
+      404,
+      title,
+    );
   }
   const talk = title.isTalk ? null : title.talkPage();
   const talkPage = talk ? await getPage(db, talk) : null;
@@ -129,7 +149,9 @@ export async function deleteAction(ctx: Ctx, title: Title): Promise<View | Respo
         let html = `<p>"${escapeHtml(title.prefixedText)}" has been deleted. See ${link(specialPage('Log', 'delete'), 'deletion log')} for a record of recent deletions.</p>`;
         if (talk && talkPage && ctx.param('wpDeleteTalk') === '1') {
           const ok = await deleteOne(ctx, talk, talkPage, reason);
-          html += ok ? `<p>"${escapeHtml(talk.prefixedText)}" has been deleted.</p>` : `<p>The talk page could not be deleted because it changed meanwhile.</p>`;
+          html += ok
+            ? `<p>"${escapeHtml(talk.prefixedText)}" has been deleted.</p>`
+            : `<p>The talk page could not be deleted because it changed meanwhile.</p>`;
         }
         return { kind: 'message', heading: 'Action complete', title, action: 'other', html, noindex: true, pageExists: false };
       }
@@ -138,9 +160,10 @@ export async function deleteAction(ctx: Ctx, title: Title): Promise<View | Respo
 
   const revs = await db.prepare('SELECT count(*) AS n FROM revision WHERE rev_page = ?').bind(page.page_id).first<{ n: number }>();
   const fields: FormField[] = [
-    { type: 'text', name: 'wpReason', label: 'Reason', value: ctx.isPost ? ctx.param('wpReason') ?? '' : await autoDeleteReason(db, page) },
+    { type: 'text', name: 'wpReason', label: 'Reason', value: ctx.isPost ? (ctx.param('wpReason') ?? '') : await autoDeleteReason(db, page) },
   ];
-  if (talk && talkPage) fields.push({ type: 'checkbox', name: 'wpDeleteTalk', label: 'Delete the associated talk page', checked: ctx.param('wpDeleteTalk') === '1' });
+  if (talk && talkPage)
+    fields.push({ type: 'checkbox', name: 'wpDeleteTalk', label: 'Delete the associated talk page', checked: ctx.param('wpDeleteTalk') === '1' });
   const logs = await getLogs(db, { type: ['delete', 'move'], title, limit: 10 });
   return {
     kind: 'form',
@@ -153,7 +176,9 @@ export async function deleteAction(ctx: Ctx, title: Title): Promise<View | Respo
     errors,
     intro:
       '<p>You are about to delete a page along with all of its history. Please confirm that you intend to do this, that you understand the consequences, and that you are doing this in accordance with the policy.</p>' +
-      ((revs?.n ?? 0) > 1 ? `<p>This page has ${revs!.n} revisions. Administrators can restore them with ${link(specialPage('Undelete', title.prefixedText), 'Special:Undelete')}.</p>` : ''),
+      ((revs?.n ?? 0) > 1
+        ? `<p>This page has ${revs!.n} revisions. Administrators can restore them with ${link(specialPage('Undelete', title.prefixedText), 'Special:Undelete')}.</p>`
+        : ''),
     form: { method: 'post', action: title.url({ action: 'delete' }), submit: 'Delete page', fields },
     after: logs.length ? `<h2>Deletion and move log</h2>${logListHtml(logs)}` : undefined,
   };
@@ -196,8 +221,13 @@ async function moveOne(
   if (opts.over) {
     stmts.push(
       ...deleteStatements(
-        db, opts.over, to, actorId,
-        opts.overIsRedirect ? `Deleted to make way for move from [[${from.prefixedText}]]` : `Deleted to make way for move from [[${from.prefixedText}]]${opts.reason ? ': ' + opts.reason : ''}`,
+        db,
+        opts.over,
+        to,
+        actorId,
+        opts.overIsRedirect
+          ? `Deleted to make way for move from [[${from.prefixedText}]]`
+          : `Deleted to make way for move from [[${from.prefixedText}]]${opts.reason ? ': ' + opts.reason : ''}`,
         opts.overIsRedirect ? 'delete_redir' : 'delete',
       ),
     );
@@ -289,10 +319,7 @@ async function checkMove(ctx: Ctx, from: Title, page: PageRow, to: Title, delete
     return result;
   }
   const target = await getPage(db, to);
-  const permission = [
-    ...(await editPermissionErrors(db, ctx.user, from, page)),
-    ...(await editPermissionErrors(db, ctx.user, to, target)),
-  ];
+  const permission = [...(await editPermissionErrors(db, ctx.user, from, page)), ...(await editPermissionErrors(db, ctx.user, to, target))];
   const moveProtection = (await getRestriction(db, page.page_id, 'move')) ?? (await getRestriction(db, page.page_id, 'edit'));
   const need = moveProtection ? rightForLevel(moveProtection.level) : null;
   if (need && !can(ctx.user, need)) permission.push({ code: 'protectedpage', message: 'This page has been protected from moving.' });
@@ -334,7 +361,11 @@ export async function movePageSpecial(ctx: Ctx, sub: string): Promise<View | Res
     return errorView('Permission error', ctx.user.isAnon ? 'You must log in to move pages.' : 'You do not have permission to move pages.', 403, self);
   }
   if (!from || !from.canExist) {
-    return { ...base, errors: ['No page was specified, or the title is invalid.'], form: { method: 'get', action: specialPage('MovePage').url(), submit: 'Go', fields: [{ type: 'text', name: 'target', label: 'Page to move' }] } };
+    return {
+      ...base,
+      errors: ['No page was specified, or the title is invalid.'],
+      form: { method: 'get', action: specialPage('MovePage').url(), submit: 'Go', fields: [{ type: 'text', name: 'target', label: 'Page to move' }] },
+    };
   }
   const page = await getPage(db, from);
   if (!page) return errorView('Move page', `The page "${escapeHtml(from.prefixedText)}" does not exist.`, 404, self);
@@ -370,7 +401,14 @@ export async function movePageSpecial(ctx: Ctx, sub: string): Promise<View | Res
             const talkCheck = await checkMove(ctx, fromTalk, fromTalkPage, toTalk, false);
             if (talkCheck.errors.length) {
               html += `<p>The associated talk page could not be moved: ${talkCheck.errors.join(' ')}</p>`;
-            } else if (await moveOne(ctx, fromTalk, toTalk, fromTalkPage, { reason, redirect: leaveRedirect, over: talkCheck.over, overIsRedirect: talkCheck.overIsRedirect })) {
+            } else if (
+              await moveOne(ctx, fromTalk, toTalk, fromTalkPage, {
+                reason,
+                redirect: leaveRedirect,
+                over: talkCheck.over,
+                overIsRedirect: talkCheck.overIsRedirect,
+              })
+            ) {
               html += `<p>"${link(fromTalk)}" has been moved to "${link(toTalk)}".</p>`;
             } else {
               html += '<p>The associated talk page could not be moved because it changed meanwhile.</p>';
@@ -444,7 +482,9 @@ async function restore(ctx: Ctx, title: Title, ids: number[], reason: string): P
   if (!existing) {
     stmts.push(
       db
-        .prepare('INSERT INTO page (page_namespace, page_title, page_is_redirect, page_is_new, page_latest, page_touched, page_len) VALUES (?, ?, 0, 1, 0, ?, 0)')
+        .prepare(
+          'INSERT INTO page (page_namespace, page_title, page_is_redirect, page_is_new, page_latest, page_touched, page_len) VALUES (?, ?, 0, 1, 0, ?, 0)',
+        )
         .bind(title.ns, title.dbKey, now),
     );
   }
@@ -480,7 +520,10 @@ async function restore(ctx: Ctx, title: Title, ids: number[], reason: string): P
   const rev = page ? await getRevision(db, page.page_latest) : null;
   if (page && rev) {
     const text = rev.rev_content ?? '';
-    await db.prepare('UPDATE page SET page_is_redirect = ? WHERE page_id = ?').bind(getRedirectTarget(text) ? 1 : 0, page.page_id).run();
+    await db
+      .prepare('UPDATE page SET page_is_redirect = ? WHERE page_id = ?')
+      .bind(getRedirectTarget(text) ? 1 : 0, page.page_id)
+      .run();
     await updatePageLinks(ctx, title, page.page_id, page.page_latest, text, { created: !existing, touchBacklinks: false });
   }
   return { count, created: !existing };
@@ -489,7 +532,8 @@ async function restore(ctx: Ctx, title: Title, ids: number[], reason: string): P
 /** Special:Undelete: list deleted pages; Special:Undelete/Title: view and restore its revisions. */
 export async function undeleteSpecial(ctx: Ctx, sub: string): Promise<View | Response> {
   const db = ctx.db;
-  if (!can(ctx.user, 'undelete')) return errorView('Permission error', 'You do not have permission to view or restore deleted pages.', 403, specialPage('Undelete'));
+  if (!can(ctx.user, 'undelete'))
+    return errorView('Permission error', 'You do not have permission to view or restore deleted pages.', 403, specialPage('Undelete'));
   const target = Title.newFromText(sub || ctx.param('target') || '');
 
   if (!target || !target.canExist) {
@@ -502,7 +546,13 @@ export async function undeleteSpecial(ctx: Ctx, sub: string): Promise<View | Res
       action: 'special',
       noindex: true,
       intro: '<p>Deleted pages are kept in an archive. Choose one to see its deleted revisions and restore it.</p>',
-      form: { method: 'get', action: specialPage('Undelete').url(), submit: 'Search', inline: true, fields: [{ type: 'text', name: 'prefix', label: 'Search for deleted pages', value: prefix.replace(/_/g, ' ') }] },
+      form: {
+        method: 'get',
+        action: specialPage('Undelete').url(),
+        submit: 'Search',
+        inline: true,
+        fields: [{ type: 'text', name: 'prefix', label: 'Search for deleted pages', value: prefix.replace(/_/g, ' ') }],
+      },
       items: rows.map((r) => {
         const t = Title.make(r.ar_namespace, r.ar_title);
         return `${link(specialPage('Undelete', t.prefixedText), t.prefixedText)} (${r.n} revision${r.n === 1 ? '' : 's'} archived)`;
@@ -562,7 +612,11 @@ export async function undeleteSpecial(ctx: Ctx, sub: string): Promise<View | Res
   const exists = (await pagesExist(db, [target])).has(target.key);
   if (!revs.length) {
     return {
-      kind: 'message', heading: 'Undelete pages', title: self, action: 'special', noindex: true,
+      kind: 'message',
+      heading: 'Undelete pages',
+      title: self,
+      action: 'special',
+      noindex: true,
       html: `<p>No revisions of ${link(target)} are in the archive.</p>${logs.length ? `<h2>Deletion log</h2>${logListHtml(logs)}` : ''}`,
     };
   }
@@ -571,9 +625,12 @@ export async function undeleteSpecial(ctx: Ctx, sub: string): Promise<View | Res
     revs
       .map((r) => {
         const view = link(self, formatTime(r.ar_timestamp), { revision: r.ar_rev_id });
-        return `<li><label><input type="checkbox" name="ids" value="${r.ar_rev_id}"> </label>${view} ${userLinkHtml(r.actor_name, !r.actor_user)} ` +
+        return (
+          `<li><label><input type="checkbox" name="ids" value="${r.ar_rev_id}"> </label>${view} ${userLinkHtml(r.actor_name, !r.actor_user)} ` +
           `(${r.ar_len.toLocaleString('en-US')} bytes)${r.ar_minor_edit ? ' <abbr class="minoredit" title="This is a minor edit">m</abbr>' : ''}` +
-          (r.ar_comment ? ` <span class="comment">(${formatComment(r.ar_comment, target)})</span>` : '') + '</li>';
+          (r.ar_comment ? ` <span class="comment">(${formatComment(r.ar_comment, target)})</span>` : '') +
+          '</li>'
+        );
       })
       .join('') +
     '</ul>';
@@ -588,7 +645,9 @@ export async function undeleteSpecial(ctx: Ctx, sub: string): Promise<View | Res
     errors,
     intro:
       `<p>To restore the page's history, check the revisions you want to restore and click Restore. If no revisions are checked, all of them are restored.</p>` +
-      (exists ? `<p><strong>A page with this title exists.</strong> Restored revisions are added to its history; the newest revision becomes the current one.</p>` : ''),
+      (exists
+        ? `<p><strong>A page with this title exists.</strong> Restored revisions are added to its history; the newest revision becomes the current one.</p>`
+        : ''),
     form: {
       method: 'post',
       action: self.url(),
@@ -601,4 +660,3 @@ export async function undeleteSpecial(ctx: Ctx, sub: string): Promise<View | Res
     after: logs.length ? `<h2>Deletion log</h2>${logListHtml(logs)}` : undefined,
   };
 }
-

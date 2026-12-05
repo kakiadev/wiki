@@ -139,7 +139,11 @@ export async function categoryListing(ctx: Ctx, title: Title): Promise<string> {
     const prevKey = (from || (until !== null && hasMore)) && shown.length ? shown[0].cl_sortkey : null;
 
     let counts = new Map<string, Record<MemberType, number>>();
-    if (section.type === 'subcat') counts = await categoryCounts(db, shown.map((r) => r.page_title));
+    if (section.type === 'subcat')
+      counts = await categoryCounts(
+        db,
+        shown.map((r) => r.page_title),
+      );
     const items = shown.map((r) => {
       const t = Title.make(r.page_namespace, r.page_title);
       const label = section.type === 'subcat' ? t.text : t.prefixedText;
@@ -152,15 +156,19 @@ export async function categoryListing(ctx: Ctx, title: Title): Promise<string> {
       return { sortkey: r.cl_sortkey, html: r.page_is_redirect ? `<span class="redirect-in-category">${a}</span>` : a };
     });
 
-    const nav = (prevKey || nextKey)
-      ? `<div class="mw-category-nav">(${prevKey ? `<a href="${escapeAttr(title.url({ [`${section.param}until`]: prevKey }))}">previous page</a>` : 'previous page'}) (${
-          nextKey ? `<a href="${escapeAttr(title.url({ [`${section.param}from`]: nextKey }))}">next page</a>` : 'next page'
-        })</div>`
-      : '';
+    const nav =
+      prevKey || nextKey
+        ? `<div class="mw-category-nav">(${prevKey ? `<a href="${escapeAttr(title.url({ [`${section.param}until`]: prevKey }))}">previous page</a>` : 'previous page'}) (${
+            nextKey ? `<a href="${escapeAttr(title.url({ [`${section.param}from`]: nextKey }))}">next page</a>` : 'next page'
+          })</div>`
+        : '';
     const id = section.type === 'subcat' ? 'mw-subcategories' : section.type === 'page' ? 'mw-pages' : 'mw-category-media';
     html +=
       `<div id="${id}"><h2>${escapeHtml(section.heading(title.text))}</h2><p>${section.intro(shown.length, total)}</p>` +
-      nav + columns(items, from ? from.toUpperCase() : null) + nav + '</div>';
+      nav +
+      columns(items, from ? from.toUpperCase() : null) +
+      nav +
+      '</div>';
   }
   return html;
 }

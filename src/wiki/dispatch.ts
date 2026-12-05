@@ -26,7 +26,11 @@ async function route(ctx: Ctx, rawTitle: string | null): Promise<View | Response
 
   const title = Title.newFromText(text);
   if (!title || title.isExternal) {
-    return errorView('Bad title', `The requested page title is invalid: "${escapeHtml(text)}". It may be empty or contain characters that cannot be used in titles.`, 400);
+    return errorView(
+      'Bad title',
+      `The requested page title is invalid: "${escapeHtml(text)}". It may be empty or contain characters that cannot be used in titles.`,
+      400,
+    );
   }
   if (title.fragment && !title.dbKey) return ctx.redirect(Title.newFromText(config.mainPage)!.url());
 
@@ -36,7 +40,12 @@ async function route(ctx: Ctx, rawTitle: string | null): Promise<View | Response
   }
 
   if (!can(ctx.user, 'read') && !(title.isSpecial && isPublicSpecial(title))) {
-    return errorView('Login required', `Please <a href="/wiki/Special:UserLogin?returnto=${encodeURIComponent(title.prefixedDbKey)}">log in</a> to view other pages.`, 401, title);
+    return errorView(
+      'Login required',
+      `Please <a href="/wiki/Special:UserLogin?returnto=${encodeURIComponent(title.prefixedDbKey)}">log in</a> to view other pages.`,
+      401,
+      title,
+    );
   }
 
   if (title.isSpecial) return runSpecialPage(ctx, title);

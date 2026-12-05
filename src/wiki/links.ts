@@ -44,14 +44,7 @@ function categoryType(ns: number): string {
 const GUARD = 'EXISTS (SELECT 1 FROM page WHERE page_id = ? AND page_latest = ?)';
 
 /** INSERT … SELECT … FROM (VALUES …) WHERE <guard>, split into chunks that fit D1's limits. */
-function guardedInserts(
-  db: DB,
-  table: string,
-  fixed: [string, unknown][],
-  cols: string[],
-  rows: unknown[][],
-  guard: [number, number],
-): D1PreparedStatement[] {
+function guardedInserts(db: DB, table: string, fixed: [string, unknown][], cols: string[], rows: unknown[][], guard: [number, number]): D1PreparedStatement[] {
   const out: D1PreparedStatement[] = [];
   const per = Math.max(1, Math.floor((MAX_PARAMS - fixed.length - guard.length) / cols.length));
   for (let i = 0; i < rows.length; i += per) {
@@ -74,20 +67,45 @@ export function linksUpdateStatements(db: DB, pageId: number, revId: number, tit
   const props = Object.entries(data.properties).map(([k, v]) => [k, v.slice(0, 255)]);
   const stmts = [
     del('pagelinks', 'pl_from'),
-    ...guardedInserts(db, 'pagelinks', [['pl_from', pageId]], ['pl_namespace', 'pl_title'], dedupe(data.links).map((t) => [t.ns, t.dbKey]), guard),
+    ...guardedInserts(
+      db,
+      'pagelinks',
+      [['pl_from', pageId]],
+      ['pl_namespace', 'pl_title'],
+      dedupe(data.links).map((t) => [t.ns, t.dbKey]),
+      guard,
+    ),
     del('templatelinks', 'tl_from'),
-    ...guardedInserts(db, 'templatelinks', [['tl_from', pageId]], ['tl_namespace', 'tl_title'], dedupe(data.templates).map((t) => [t.ns, t.dbKey]), guard),
+    ...guardedInserts(
+      db,
+      'templatelinks',
+      [['tl_from', pageId]],
+      ['tl_namespace', 'tl_title'],
+      dedupe(data.templates).map((t) => [t.ns, t.dbKey]),
+      guard,
+    ),
     del('categorylinks', 'cl_from'),
     ...guardedInserts(
       db,
       'categorylinks',
-      [['cl_from', pageId], ['cl_timestamp', now], ['cl_type', categoryType(title.ns)]],
+      [
+        ['cl_from', pageId],
+        ['cl_timestamp', now],
+        ['cl_type', categoryType(title.ns)],
+      ],
       ['cl_to', 'cl_sortkey', 'cl_sortkey_prefix'],
       data.categories.map((c) => [c.name, c.sortkey, c.prefix]),
       guard,
     ),
     del('imagelinks', 'il_from'),
-    ...guardedInserts(db, 'imagelinks', [['il_from', pageId]], ['il_to'], [...new Set(data.images)].map((n) => [n]), guard),
+    ...guardedInserts(
+      db,
+      'imagelinks',
+      [['il_from', pageId]],
+      ['il_to'],
+      [...new Set(data.images)].map((n) => [n]),
+      guard,
+    ),
     del('redirect', 'rd_from'),
     del('page_props', 'pp_page'),
     ...guardedInserts(db, 'page_props', [['pp_page', pageId]], ['pp_propname', 'pp_value'], props, guard),
@@ -203,14 +221,20 @@ export async function getLonelyPages(db: DB, kind: 'uncategorized' | 'deadend', 
       ? 'NOT EXISTS (SELECT 1 FROM categorylinks WHERE cl_from = page_id)'
       : 'NOT EXISTS (SELECT 1 FROM pagelinks WHERE pl_from = page_id)';
   const { results } = await db
-    .prepare(`SELECT page_id, page_namespace, page_title FROM page WHERE page_namespace = ? AND page_is_redirect = 0 AND ${cond} ORDER BY page_title LIMIT ? OFFSET ?`)
+    .prepare(
+      `SELECT page_id, page_namespace, page_title FROM page WHERE page_namespace = ? AND page_is_redirect = 0 AND ${cond} ORDER BY page_title LIMIT ? OFFSET ?`,
+    )
     .bind(namespace, limit, offset)
     .all<PageListRow>();
   return results;
 }
 
 /** Pages to (re)process for Special:RefreshLinks, in page_id order. */
-export async function getPagesFrom(db: DB, fromId: number, limit: number): Promise<{ page_id: number; page_namespace: number; page_title: string; page_latest: number; rev_content: string }[]> {
+export async function getPagesFrom(
+  db: DB,
+  fromId: number,
+  limit: number,
+): Promise<{ page_id: number; page_namespace: number; page_title: string; page_latest: number; rev_content: string }[]> {
   const { results } = await db
     .prepare(
       `SELECT page_id, page_namespace, page_title, page_latest, rev_content FROM page

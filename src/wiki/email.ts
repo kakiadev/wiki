@@ -77,14 +77,16 @@ export async function sendConfirmation(ctx: Ctx, user: { user_id: number; user_n
   const token = await createToken(ctx.db, user.user_id, 'confirm', config.emailConfirmationExpiry, email);
   const url = ctx.url.origin + specialPage('ConfirmEmail', token).url();
   const days = Math.round(config.emailConfirmationExpiry / 86400);
-  return runWiki(trySend({
-    to: email,
-    subject: `${config.siteName} email address confirmation`,
-    text:
-      `Someone, probably you, from IP address ${ctx.user.ip}, has registered an account "${user.user_name}" with this email address on ${config.siteName}.\n\n` +
-      `To confirm that this account really does belong to you and activate email features on ${config.siteName}, open this link in your browser:\n\n${url}\n\n` +
-      `If you did not register the account, ignore this email. This confirmation code will expire in ${days} days.`,
-  }));
+  return runWiki(
+    trySend({
+      to: email,
+      subject: `${config.siteName} email address confirmation`,
+      text:
+        `Someone, probably you, from IP address ${ctx.user.ip}, has registered an account "${user.user_name}" with this email address on ${config.siteName}.\n\n` +
+        `To confirm that this account really does belong to you and activate email features on ${config.siteName}, open this link in your browser:\n\n${url}\n\n` +
+        `If you did not register the account, ignore this email. This confirmation code will expire in ${days} days.`,
+    }),
+  );
 }
 
 /** Special:ConfirmEmail (send a code) and Special:ConfirmEmail/TOKEN (confirm). */
@@ -94,13 +96,18 @@ export const confirmEmail = async (ctx: Ctx, sub: string): Promise<View | Respon
     const row = await findToken(ctx.db, sub.replace(/ /g, '_'), 'confirm');
     const user = row ? await getUserById(ctx.db, row.ut_user) : null;
     if (!row || !user || user.user_email !== row.ut_email) {
-      return errorView('Confirm email address', 'Invalid or expired confirmation code. You can request a new one on ' + link(specialPage('ConfirmEmail'), 'Special:ConfirmEmail') + '.', 400, specialPage('ConfirmEmail'));
+      return errorView(
+        'Confirm email address',
+        'Invalid or expired confirmation code. You can request a new one on ' + link(specialPage('ConfirmEmail'), 'Special:ConfirmEmail') + '.',
+        400,
+        specialPage('ConfirmEmail'),
+      );
     }
     await ctx.db.batch([
       ctx.db.prepare('UPDATE user SET user_email_authenticated = ? WHERE user_id = ? AND user_email = ?').bind(nowIso(), user.user_id, row.ut_email),
       ctx.db.prepare("DELETE FROM user_token WHERE ut_user = ? AND ut_type = 'confirm'").bind(user.user_id),
     ]);
-    return page('ConfirmEmail', 'Confirm email address', { success: 'Your email address has been confirmed. You can now use the wiki\'s email features.' });
+    return page('ConfirmEmail', 'Confirm email address', { success: "Your email address has been confirmed. You can now use the wiki's email features." });
   }
   if (ctx.user.isAnon) return ctx.redirect(specialPage('UserLogin').url({ returnto: 'Special:ConfirmEmail' }));
   const user = (await getUserById(ctx.db, ctx.user.id))!;
@@ -139,14 +146,16 @@ async function sendReset(ctx: Ctx, user: UserRow): Promise<void> {
   const token = await createToken(ctx.db, user.user_id, 'reset', config.passwordResetExpiry);
   const url = ctx.url.origin + specialPage('PasswordReset', token).url();
   const minutes = Math.round(config.passwordResetExpiry / 60);
-  await runWiki(trySend({
-    to: user.user_email,
-    subject: `${config.siteName} password reset`,
-    text:
-      `Someone (probably you, from IP address ${ctx.user.ip}) requested a reset of your password for ${config.siteName}.\n\n` +
-      `To choose a new password for the account "${user.user_name}", open this link within ${minutes} minutes:\n\n${url}\n\n` +
-      `If you did not ask for this, or you remember your password and no longer want to change it, ignore this email and keep using your current password.`,
-  }));
+  await runWiki(
+    trySend({
+      to: user.user_email,
+      subject: `${config.siteName} password reset`,
+      text:
+        `Someone (probably you, from IP address ${ctx.user.ip}) requested a reset of your password for ${config.siteName}.\n\n` +
+        `To choose a new password for the account "${user.user_name}", open this link within ${minutes} minutes:\n\n${url}\n\n` +
+        `If you did not ask for this, or you remember your password and no longer want to change it, ignore this email and keep using your current password.`,
+    }),
+  );
 }
 
 /** Special:PasswordReset (ask for a link) and Special:PasswordReset/TOKEN (choose a new password). */
@@ -206,7 +215,12 @@ async function choosePassword(ctx: Ctx, token: string): Promise<View | Response>
   const row = await findToken(ctx.db, token, 'reset');
   const user = row ? await getUserById(ctx.db, row.ut_user) : null;
   if (!row || !user) {
-    return errorView('Reset password', `This password reset link is invalid or has expired. ${link(specialPage('PasswordReset'), 'Request a new one')}.`, 400, specialPage('PasswordReset'));
+    return errorView(
+      'Reset password',
+      `This password reset link is invalid or has expired. ${link(specialPage('PasswordReset'), 'Request a new one')}.`,
+      400,
+      specialPage('PasswordReset'),
+    );
   }
   const view = page('PasswordReset', 'Reset password', {
     title: self,
@@ -216,7 +230,14 @@ async function choosePassword(ctx: Ctx, token: string): Promise<View | Response>
       action: self.url(),
       submit: 'Change password',
       fields: [
-        { type: 'password', name: 'password', label: 'New password', required: true, autocomplete: 'new-password', help: `At least ${config.minPasswordLength} characters.` },
+        {
+          type: 'password',
+          name: 'password',
+          label: 'New password',
+          required: true,
+          autocomplete: 'new-password',
+          help: `At least ${config.minPasswordLength} characters.`,
+        },
         { type: 'password', name: 'retype', label: 'Confirm new password', required: true, autocomplete: 'new-password' },
       ],
     },
@@ -278,16 +299,20 @@ export const changeEmail = async (ctx: Ctx): Promise<View | Response> => {
   if (view.errors.length) return view;
 
   await ctx.db.batch([
-    ctx.db.prepare('UPDATE user SET user_email = ?, user_email_authenticated = NULL, user_touched = ? WHERE user_id = ?').bind(email || null, nowIso(), user.user_id),
+    ctx.db
+      .prepare('UPDATE user SET user_email = ?, user_email_authenticated = NULL, user_touched = ? WHERE user_id = ?')
+      .bind(email || null, nowIso(), user.user_id),
     ctx.db.prepare("DELETE FROM user_token WHERE ut_user = ? AND ut_type = 'confirm'").bind(user.user_id),
   ]);
   // Tell the old (confirmed) address, so a hijacked account doesn't go unnoticed.
   if (user.user_email && user.user_email_authenticated && user.user_email !== email) {
-    await runWiki(trySend({
-      to: user.user_email,
-      subject: `${config.siteName} email address changed`,
-      text: `Someone (probably you, from IP address ${ctx.user.ip}) changed the email address of the account "${user.user_name}" on ${config.siteName} ${email ? 'to another address' : 'by removing it'}.\n\nIf this wasn't you, contact an administrator immediately.`,
-    }));
+    await runWiki(
+      trySend({
+        to: user.user_email,
+        subject: `${config.siteName} email address changed`,
+        text: `Someone (probably you, from IP address ${ctx.user.ip}) changed the email address of the account "${user.user_name}" on ${config.siteName} ${email ? 'to another address' : 'by removing it'}.\n\nIf this wasn't you, contact an administrator immediately.`,
+      }),
+    );
   }
   const sent = email ? await sendConfirmation(ctx, user, email) : false;
   view.form = null;
@@ -366,27 +391,38 @@ export async function sendEditNotifications(ctx: Ctx, title: Title, revId: numbe
   for (const u of results) if (!recipients.has(u.user_id) && userOptions(u).enotifwatchlistpages) recipients.set(u.user_id, { user: u, reason: 'watch' });
   if (!recipients.size) return;
 
-  const rev = await db.prepare('SELECT rev_comment, rev_parent_id, rev_timestamp FROM revision WHERE rev_id = ?').bind(revId).first<{ rev_comment: string; rev_parent_id: number; rev_timestamp: string }>();
+  const rev = await db
+    .prepare('SELECT rev_comment, rev_parent_id, rev_timestamp FROM revision WHERE rev_id = ?')
+    .bind(revId)
+    .first<{ rev_comment: string; rev_parent_id: number; rev_timestamp: string }>();
   const origin = ctx.url.origin;
   const editor = ctx.user.name;
   const changed = rev?.rev_parent_id ? 'changed' : 'created';
   for (const { user, reason } of recipients.values()) {
     const diff = rev?.rev_parent_id ? `\n\nTo see this change: ${origin}${title.url({ diff: revId, oldid: rev.rev_parent_id })}` : '';
-    await runWiki(trySend({
-      to: user.user_email!,
-      subject: `${config.siteName} page ${title.prefixedText} has been ${changed} by ${editor}`,
-      text:
-        `Dear ${user.user_name},\n\n` +
-        `The ${config.siteName} page ${title.prefixedText} has been ${changed} on ${formatTime(rev?.rev_timestamp ?? nowIso())} by ${editor}, ` +
-        `see ${origin}${title.url()} for the current revision.${diff}\n\n` +
-        `Editor's summary: ${rev?.rev_comment ? stripLinks(rev.rev_comment) : '(none)'}\n\n` +
-        (reason === 'watch' ? 'There will be no other notifications for further changes unless you visit this page while logged in.\n\n' : '') +
-        `To change your email notification settings, visit ${origin}${specialPage('Preferences').url()}`,
-    }));
+    await runWiki(
+      trySend({
+        to: user.user_email!,
+        subject: `${config.siteName} page ${title.prefixedText} has been ${changed} by ${editor}`,
+        text:
+          `Dear ${user.user_name},\n\n` +
+          `The ${config.siteName} page ${title.prefixedText} has been ${changed} on ${formatTime(rev?.rev_timestamp ?? nowIso())} by ${editor}, ` +
+          `see ${origin}${title.url()} for the current revision.${diff}\n\n` +
+          `Editor's summary: ${rev?.rev_comment ? stripLinks(rev.rev_comment) : '(none)'}\n\n` +
+          (reason === 'watch' ? 'There will be no other notifications for further changes unless you visit this page while logged in.\n\n' : '') +
+          `To change your email notification settings, visit ${origin}${specialPage('Preferences').url()}`,
+      }),
+    );
   }
 }
 
 /** Edit summaries as plain text: "[[A|b]]" → "b", "/* S *\/" → "→S:". */
 function stripLinks(comment: string): string {
-  return formatComment(comment).replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&');
+  return formatComment(comment)
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&amp;/g, '&');
 }

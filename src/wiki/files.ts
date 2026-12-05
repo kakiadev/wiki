@@ -57,7 +57,14 @@ export interface ImageRow {
   img_hash: string;
 }
 
-const toInfo = (r: ImageRow): FileInfo => ({ name: r.img_name, width: r.img_width, height: r.img_height, mime: r.img_mime, size: r.img_size, hash: r.img_hash });
+const toInfo = (r: ImageRow): FileInfo => ({
+  name: r.img_name,
+  width: r.img_width,
+  height: r.img_height,
+  mime: r.img_mime,
+  size: r.img_size,
+  hash: r.img_hash,
+});
 
 export async function getFile(db: DB, name: string): Promise<ImageRow | null> {
   return db.prepare('SELECT * FROM image WHERE img_name = ?').bind(name).first<ImageRow>();
@@ -114,7 +121,10 @@ async function getFileHistory(db: DB, name: string): Promise<VersionRow[]> {
 
 /** Other files whose current version has exactly this content. */
 async function getDuplicates(db: DB, hash: string, except: string): Promise<string[]> {
-  const { results } = await db.prepare('SELECT img_name FROM image WHERE img_hash = ? AND img_name != ? LIMIT 20').bind(hash, except).all<{ img_name: string }>();
+  const { results } = await db
+    .prepare('SELECT img_name FROM image WHERE img_hash = ? AND img_name != ? LIMIT 20')
+    .bind(hash, except)
+    .all<{ img_name: string }>();
   return results.map((r) => r.img_name);
 }
 
@@ -130,7 +140,10 @@ async function getFileUsage(db: DB, name: string, limit: number) {
 // ---- statements used by delete, undelete and move -------------------------------------------
 
 const VERSION_COLS = 'name, size, width, height, mime, description, actor, timestamp, hash';
-const cols = (prefix: string) => VERSION_COLS.split(', ').map((c) => `${prefix}_${c}`).join(', ');
+const cols = (prefix: string) =>
+  VERSION_COLS.split(', ')
+    .map((c) => `${prefix}_${c}`)
+    .join(', ');
 
 /** Touch pages that show the file, so they re-render with (or without) it. */
 function touchUsersStatement(db: DB, name: string): D1PreparedStatement {
@@ -141,8 +154,12 @@ function touchUsersStatement(db: DB, name: string): D1PreparedStatement {
 export function archiveFileStatements(db: DB, name: string): D1PreparedStatement[] {
   const now = nowIso();
   return [
-    db.prepare(`INSERT INTO filearchive (${cols('fa')}, fa_current, fa_deleted_timestamp) SELECT ${cols('img')}, 1, ? FROM image WHERE img_name = ?`).bind(now, name),
-    db.prepare(`INSERT INTO filearchive (${cols('fa')}, fa_current, fa_deleted_timestamp) SELECT ${cols('oi')}, 0, ? FROM oldimage WHERE oi_name = ?`).bind(now, name),
+    db
+      .prepare(`INSERT INTO filearchive (${cols('fa')}, fa_current, fa_deleted_timestamp) SELECT ${cols('img')}, 1, ? FROM image WHERE img_name = ?`)
+      .bind(now, name),
+    db
+      .prepare(`INSERT INTO filearchive (${cols('fa')}, fa_current, fa_deleted_timestamp) SELECT ${cols('oi')}, 0, ? FROM oldimage WHERE oi_name = ?`)
+      .bind(now, name),
     db.prepare('DELETE FROM image WHERE img_name = ?').bind(name),
     db.prepare('DELETE FROM oldimage WHERE oi_name = ?').bind(name),
   ];
@@ -178,7 +195,8 @@ export async function fileMoveProblem(db: DB, from: Title, to: Title, deletingTa
   const file = await getFile(db, from.dbKey);
   if (file) {
     const ext = extensionOf(to.dbKey);
-    if (MIME_BY_EXTENSION[ext] !== file.img_mime) return `The new file name must keep a file extension that matches the file's type (${escapeHtml(file.img_mime)}).`;
+    if (MIME_BY_EXTENSION[ext] !== file.img_mime)
+      return `The new file name must keep a file extension that matches the file's type (${escapeHtml(file.img_mime)}).`;
     if (to.dbKey.includes('/')) return 'File names cannot contain "/".';
   }
   if (!deletingTarget && (await getFile(db, to.dbKey))) return 'A file with the new name already exists.';
@@ -222,7 +240,10 @@ const serveFileEffect = (context: APIContext) =>
     const db = yield* Database;
     let parts: string[];
     try {
-      parts = context.url.pathname.replace(/^\/images\//, '').split('/').map(decodeURIComponent);
+      parts = context.url.pathname
+        .replace(/^\/images\//, '')
+        .split('/')
+        .map(decodeURIComponent);
     } catch {
       return notFound;
     }
@@ -361,7 +382,8 @@ export async function filePageSections(ctx: Ctx, title: Title): Promise<{ fileTo
     fileBottom +=
       `<h2 id="filehistory">File history</h2><p>Click on a date/time to view the file as it appeared at that time.</p>` +
       `<table class="wikitable filehistory"><tr><th></th><th>Date/Time</th><th>Thumbnail</th><th>Dimensions</th><th>User</th><th>Comment</th></tr>${rows.join('')}</table>`;
-    if (canUpload && can(ctx.user, 'reupload')) fileBottom += `<p class="mw-upload-newversion"><a href="${escapeAttr(uploadHref)}">Upload a new version of this file</a></p>`;
+    if (canUpload && can(ctx.user, 'reupload'))
+      fileBottom += `<p class="mw-upload-newversion"><a href="${escapeAttr(uploadHref)}">Upload a new version of this file</a></p>`;
   }
   const usage = await getFileUsage(db, title.dbKey, 101);
   fileBottom += `<h2 id="filelinks">File usage</h2>`;
@@ -393,11 +415,21 @@ function uploadForm(dest: string, description: string, watch: boolean, withIgnor
     submit: 'Upload file',
     fields: [
       {
-        type: 'file', name: 'wpUploadFile', label: 'Source file', required: true, accept: config.fileExtensions.map((e) => '.' + e).join(','),
+        type: 'file',
+        name: 'wpUploadFile',
+        label: 'Source file',
+        required: true,
+        accept: config.fileExtensions.map((e) => '.' + e).join(','),
         help: `Permitted file types: ${types}. Maximum file size: ${formatBytes(config.maxUploadSize)}.`,
       },
       { type: 'text', name: 'wpDestFile', label: 'Destination filename', value: dest, help: 'Leave empty to keep the name of the file you choose.' },
-      { type: 'textarea', name: 'wpUploadDescription', label: 'Summary', value: description, help: 'For a new file, this becomes the text of its description page.' },
+      {
+        type: 'textarea',
+        name: 'wpUploadDescription',
+        label: 'Summary',
+        value: description,
+        help: 'For a new file, this becomes the text of its description page.',
+      },
       { type: 'checkbox', name: 'wpWatchthis', label: 'Watch this file', checked: watch },
       ...(withIgnore ? [{ type: 'checkbox' as const, name: 'wpIgnoreWarning', label: 'Ignore any warnings', checked: true }] : []),
     ],
@@ -409,13 +441,28 @@ export async function uploadSpecial(ctx: Ctx): Promise<View | Response> {
   const self = specialPage('Upload');
   const db = ctx.db;
   if (!fileStore()) {
-    return errorView('Uploads disabled', 'File uploads are not enabled on this wiki: no R2 bucket is bound as <code>FILES</code>. See the README for how to enable them.', 503, self);
+    return errorView(
+      'Uploads disabled',
+      'File uploads are not enabled on this wiki: no R2 bucket is bound as <code>FILES</code>. See the README for how to enable them.',
+      503,
+      self,
+    );
   }
   if (ctx.user.isAnon) {
-    return errorView('Login required', `You need to <a href="${escapeAttr(specialPage('UserLogin').url({ returnto: 'Special:Upload' }))}">log in</a> to upload files.`, 401, self);
+    return errorView(
+      'Login required',
+      `You need to <a href="${escapeAttr(specialPage('UserLogin').url({ returnto: 'Special:Upload' }))}">log in</a> to upload files.`,
+      401,
+      self,
+    );
   }
   if (!can(ctx.user, 'upload')) {
-    return errorView('Permission error', 'You do not have permission to upload files. Uploading is open to autoconfirmed users (accounts that are a few days old and have made a few edits).', 403, self);
+    return errorView(
+      'Permission error',
+      'You do not have permission to upload files. Uploading is open to autoconfirmed users (accounts that are a few days old and have made a few edits).',
+      403,
+      self,
+    );
   }
   const block = await getActiveBlock(db, ctx.user.id, ctx.user.ip);
   if (block) return errorView('You are blocked', escapeHtml(describeBlock(block)), 403, self);
@@ -425,19 +472,28 @@ export async function uploadSpecial(ctx: Ctx): Promise<View | Response> {
   const watch = ctx.isPost ? ctx.param('wpWatchthis') === '1' : true;
   const intro = '<p>Use the form below to upload files. Uploaded files can be used on pages with <code>[[File:Name.png|thumb|Caption]]</code>.</p>';
   const view = (errors: string[], extra: Partial<FormView> = {}): FormView => ({
-    kind: 'form', heading: 'Upload file', title: self, action: 'special', noindex: true, intro, errors,
-    form: uploadForm(dest, description, watch, false), ...extra,
+    kind: 'form',
+    heading: 'Upload file',
+    title: self,
+    action: 'special',
+    noindex: true,
+    intro,
+    errors,
+    form: uploadForm(dest, description, watch, false),
+    ...extra,
   });
   if (!ctx.isPost) return view([]);
   if (!ctx.tokenOk()) return view(['Sorry, we could not process your upload because of a loss of session data. Please try again.']);
 
   const upload = ctx.form?.get('wpUploadFile');
   if (!(upload instanceof File) || upload.size === 0) return view(['The file you submitted was empty, or no file was chosen.']);
-  if (upload.size > config.maxUploadSize) return view([`The file is ${formatBytes(upload.size)}, more than the maximum of ${formatBytes(config.maxUploadSize)}.`]);
+  if (upload.size > config.maxUploadSize)
+    return view([`The file is ${formatBytes(upload.size)}, more than the maximum of ${formatBytes(config.maxUploadSize)}.`]);
 
   const name = cleanFileName(dest || upload.name);
   const title = Title.newFromText(`File:${name}`);
-  if (!title || title.ns !== NS.FILE || title.fragment || title.dbKey.includes('/') || !title.canExist) return view(['The file name is not valid. Please choose another one.']);
+  if (!title || title.ns !== NS.FILE || title.fragment || title.dbKey.includes('/') || !title.canExist)
+    return view(['The file name is not valid. Please choose another one.']);
   const ext = extensionOf(title.dbKey);
   if (!ext) return view(['The file name needs an extension, such as ".png".']);
   if (!config.fileExtensions.includes(ext)) return view([`".${ext}" is not a permitted file type. Permitted file types: ${config.fileExtensions.join(', ')}.`]);
@@ -469,7 +525,10 @@ export async function uploadSpecial(ctx: Ctx): Promise<View | Response> {
     const dupes = await getDuplicates(db, hash, title.dbKey);
     if (dupes.length) warnings.push(`This file is a duplicate of: ${dupes.map((n) => link(Title.make(NS.FILE, n))).join(', ')}.`);
     const archived = await db.prepare('SELECT 1 FROM filearchive WHERE fa_name = ? LIMIT 1').bind(title.dbKey).first();
-    if (archived && !current) warnings.push(`A file with this name was deleted before. Check the ${link(specialPage('Log', 'delete'), 'deletion log', { page: title.prefixedText })} before uploading it again.`);
+    if (archived && !current)
+      warnings.push(
+        `A file with this name was deleted before. Check the ${link(specialPage('Log', 'delete'), 'deletion log', { page: title.prefixedText })} before uploading it again.`,
+      );
     if (warnings.length) {
       return view([], {
         heading: 'Upload warning',
@@ -495,13 +554,26 @@ export async function uploadSpecial(ctx: Ctx): Promise<View | Response> {
   const dbKey = title.dbKey;
   const stmts: D1PreparedStatement[] = [
     current
-      ? assertStatement(db, 'EXISTS (SELECT 1 FROM image WHERE img_name = ? AND img_hash = ? AND img_timestamp = ?)', dbKey, current.img_hash, current.img_timestamp)
+      ? assertStatement(
+          db,
+          'EXISTS (SELECT 1 FROM image WHERE img_name = ? AND img_hash = ? AND img_timestamp = ?)',
+          dbKey,
+          current.img_hash,
+          current.img_timestamp,
+        )
       : assertStatement(db, 'NOT EXISTS (SELECT 1 FROM image WHERE img_name = ?)', dbKey),
     db.prepare(`INSERT INTO oldimage (${cols('oi')}) SELECT ${cols('img')} FROM image WHERE img_name = ?`).bind(dbKey),
     db
       .prepare(`INSERT OR REPLACE INTO image (${cols('img')}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(dbKey, bytes.length, info.width, info.height, info.mime, comment, actorId, now, hash),
-    logStatement(db, { type: 'upload', action: current ? 'overwrite' : 'upload', actorId, title, comment, params: { hash, size: bytes.length, width: info.width, height: info.height } }),
+    logStatement(db, {
+      type: 'upload',
+      action: current ? 'overwrite' : 'upload',
+      actorId,
+      title,
+      comment,
+      params: { hash, size: bytes.length, width: info.width, height: info.height },
+    }),
     touchUsersStatement(db, dbKey),
   ];
   if (page) {
@@ -530,7 +602,14 @@ export async function uploadSpecial(ctx: Ctx): Promise<View | Response> {
 
   if (!page) {
     const result = await saveRevision(db, {
-      title, text: description, summary: comment || `Uploaded ${title.prefixedText}`, minor: false, actorId, userId: ctx.user.id, baseRevId: 0, isRedirect: false,
+      title,
+      text: description,
+      summary: comment || `Uploaded ${title.prefixedText}`,
+      minor: false,
+      actorId,
+      userId: ctx.user.id,
+      baseRevId: 0,
+      isRedirect: false,
     });
     if (result.status === 'saved') {
       await updatePageLinks(ctx, title, result.pageId, result.revId, description, { created: true });
@@ -565,7 +644,10 @@ export async function listFilesSpecial(ctx: Ctx): Promise<MessageView> {
       `<td>${r.img_description ? `<span class="comment">${formatComment(r.img_description)}</span>` : ''}</td></tr>`
     );
   });
-  const next = results.length > limit ? `<p class="mw-nextlink-wrap">${link(specialPage('ListFiles'), 'Older files', { offset: results[limit - 1].img_timestamp })}</p>` : '';
+  const next =
+    results.length > limit
+      ? `<p class="mw-nextlink-wrap">${link(specialPage('ListFiles'), 'Older files', { offset: results[limit - 1].img_timestamp })}</p>`
+      : '';
   const html = rows.length
     ? `<table class="wikitable mw-listfiles"><tr><th>Date</th><th>Name</th><th>Thumbnail</th><th>Size</th><th>User</th><th>Description</th></tr>${rows.join('')}</table>${next}`
     : `<p>No files have been uploaded yet.${fileStore() && can(ctx.user, 'upload') ? ` ${link(specialPage('Upload'), 'Upload a file')}.` : ''}</p>`;
@@ -579,4 +661,3 @@ export async function filePathSpecial(ctx: Ctx, sub: string): Promise<View | Res
   if (file) return ctx.redirect(fileUrl({ name: file.img_name, hash: file.img_hash }));
   return errorView('No such file', `The file "${escapeHtml(name)}" does not exist.`, 404, specialPage('FilePath'));
 }
-

@@ -56,10 +56,7 @@ const REV_FIELDS = `rev_id, rev_page, rev_actor, rev_timestamp, rev_comment, rev
 
 export async function getPage(db: DB, title: Title): Promise<PageRow | null> {
   if (!title.canExist) return null;
-  return db
-    .prepare('SELECT * FROM page WHERE page_namespace = ? AND page_title = ?')
-    .bind(title.ns, title.dbKey)
-    .first<PageRow>();
+  return db.prepare('SELECT * FROM page WHERE page_namespace = ? AND page_title = ?').bind(title.ns, title.dbKey).first<PageRow>();
 }
 
 export async function getPageById(db: DB, id: number): Promise<PageRow | null> {
@@ -311,10 +308,7 @@ export async function getAllPages(db: DB, ns: number, from: string, limit: numbe
 }
 
 export async function getRandomPage(db: DB, ns = NS.MAIN): Promise<PageRow | null> {
-  return db
-    .prepare('SELECT * FROM page WHERE page_namespace = ? AND page_is_redirect = 0 ORDER BY random() LIMIT 1')
-    .bind(ns)
-    .first<PageRow>();
+  return db.prepare('SELECT * FROM page WHERE page_namespace = ? AND page_is_redirect = 0 ORDER BY random() LIMIT 1').bind(ns).first<PageRow>();
 }
 
 // ---- Users ----------------------------------------------------------------------------------
@@ -364,7 +358,16 @@ export function logStatement(
       `INSERT INTO logging (log_type, log_action, log_timestamp, log_actor, log_namespace, log_title, log_comment, log_params)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(entry.type, entry.action, nowIso(), entry.actorId, entry.title.ns, entry.title.dbKey, entry.comment.slice(0, 500), JSON.stringify(entry.params ?? {}));
+    .bind(
+      entry.type,
+      entry.action,
+      nowIso(),
+      entry.actorId,
+      entry.title.ns,
+      entry.title.dbKey,
+      entry.comment.slice(0, 500),
+      JSON.stringify(entry.params ?? {}),
+    );
 }
 
 export interface LogRow {
@@ -380,10 +383,13 @@ export interface LogRow {
   actor_user: number | null;
 }
 
-export async function getLogs(db: DB, opts: { type?: string | string[]; performer?: number; title?: Title; limit: number; before?: number }): Promise<LogRow[]> {
+export async function getLogs(
+  db: DB,
+  opts: { type?: string | string[]; performer?: number; title?: Title; limit: number; before?: number },
+): Promise<LogRow[]> {
   const where: string[] = ['1 = 1'];
   const params: unknown[] = [];
-  const types = typeof opts.type === 'string' ? [opts.type] : opts.type ?? [];
+  const types = typeof opts.type === 'string' ? [opts.type] : (opts.type ?? []);
   if (types.length) {
     where.push(`log_type IN (${types.map(() => '?').join(', ')})`);
     params.push(...types);
@@ -422,7 +428,9 @@ export interface Restriction {
 export async function getRestriction(db: DB, pageId: number, type: 'edit' | 'move'): Promise<Restriction | null> {
   return (
     (await db
-      .prepare(`SELECT pr_level AS level, pr_expiry AS expiry FROM page_restrictions WHERE pr_page = ? AND pr_type = ? AND (pr_expiry IS NULL OR pr_expiry > ?)`)
+      .prepare(
+        `SELECT pr_level AS level, pr_expiry AS expiry FROM page_restrictions WHERE pr_page = ? AND pr_type = ? AND (pr_expiry IS NULL OR pr_expiry > ?)`,
+      )
       .bind(pageId, type, nowIso())
       .first<Restriction>()) ?? null
   );
@@ -433,13 +441,17 @@ export async function getEditRestriction(db: DB, title: Title, page: PageRow | n
   const now = nowIso();
   if (page) {
     const r = await db
-      .prepare(`SELECT pr_level AS level, pr_expiry AS expiry FROM page_restrictions WHERE pr_page = ? AND pr_type = 'edit' AND (pr_expiry IS NULL OR pr_expiry > ?)`)
+      .prepare(
+        `SELECT pr_level AS level, pr_expiry AS expiry FROM page_restrictions WHERE pr_page = ? AND pr_type = 'edit' AND (pr_expiry IS NULL OR pr_expiry > ?)`,
+      )
       .bind(page.page_id, now)
       .first<Restriction>();
     return r ?? null;
   }
   const r = await db
-    .prepare(`SELECT pt_level AS level, pt_expiry AS expiry FROM protected_titles WHERE pt_namespace = ? AND pt_title = ? AND (pt_expiry IS NULL OR pt_expiry > ?)`)
+    .prepare(
+      `SELECT pt_level AS level, pt_expiry AS expiry FROM protected_titles WHERE pt_namespace = ? AND pt_title = ? AND (pt_expiry IS NULL OR pt_expiry > ?)`,
+    )
     .bind(title.ns, title.dbKey, now)
     .first<Restriction>();
   return r ?? null;
@@ -498,7 +510,6 @@ export async function listBlocks(db: DB, limit: number): Promise<BlockRow[]> {
   return results;
 }
 
-
 // ---- Guards ---------------------------------------------------------------------------------
 
 /**
@@ -532,10 +543,7 @@ export interface ArchiveRow {
 
 export async function countArchived(db: DB, title: Title): Promise<number> {
   if (!title.canExist) return 0;
-  const row = await db
-    .prepare('SELECT count(*) AS n FROM archive WHERE ar_namespace = ? AND ar_title = ?')
-    .bind(title.ns, title.dbKey)
-    .first<{ n: number }>();
+  const row = await db.prepare('SELECT count(*) AS n FROM archive WHERE ar_namespace = ? AND ar_title = ?').bind(title.ns, title.dbKey).first<{ n: number }>();
   return row?.n ?? 0;
 }
 

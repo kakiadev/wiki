@@ -4,8 +4,22 @@
 import { config } from './config';
 import type { Ctx } from './context';
 import {
-  byteLength, getAdjacentRevisionId, getEditRestriction, getHistory, getLogs, getOrCreateActor, getPage, getPageById,
-  getPageTexts, getRestriction, getRevision, logStatement, pagesExist, saveRevision, type PageRow, type RevisionRow,
+  byteLength,
+  getAdjacentRevisionId,
+  getEditRestriction,
+  getHistory,
+  getLogs,
+  getOrCreateActor,
+  getPage,
+  getPageById,
+  getPageTexts,
+  getRestriction,
+  getRevision,
+  logStatement,
+  pagesExist,
+  saveRevision,
+  type PageRow,
+  type RevisionRow,
 } from './db';
 import { categoryInfo, categoryListing } from './category';
 import { diffRows, merge3 } from './diff';
@@ -173,7 +187,10 @@ async function renderRevision(ctx: Ctx, title: Title, rev: RevisionRow, page: Pa
   const tabs = await tabState(ctx, title);
   const restriction = page ? await getEditRestriction(ctx.db, title, page) : null;
 
-  const catInfo = await categoryInfo(ctx.db, out.categories.map((c) => c.dbKey));
+  const catInfo = await categoryInfo(
+    ctx.db,
+    out.categories.map((c) => c.dbKey),
+  );
   let html = out.html + (cacheNote ? '\n' + cacheNote : '');
   if (out.redirect) {
     const t = out.redirect;
@@ -194,9 +211,17 @@ async function renderRevision(ctx: Ctx, title: Title, rev: RevisionRow, page: Pa
       `<div class="mw-revision"><div id="mw-revision-info">Revision as of ${escapeHtml(formatTime(rev.rev_timestamp))} by ${userLinkHtml(rev.actor_name, !rev.actor_user)}` +
       (rev.rev_comment ? ` <span class="comment">(${escapeHtml(rev.rev_comment)})</span>` : '') +
       `</div><div id="mw-revision-nav">(` +
-      (prev ? link(title.url({ diff: 'prev', oldid: rev.rev_id }), 'diff') + ') ' + link(title.url({ oldid: prev }), '← Older revision') : 'diff) ← Older revision') +
-      ' | ' + link(title.url(), 'Latest revision') + ' (' + link(title.url({ diff: 'cur', oldid: rev.rev_id }), 'diff') + ') | ' +
-      (next ? link(title.url({ oldid: next }), 'Newer revision →') + ' (' + link(title.url({ diff: 'next', oldid: rev.rev_id }), 'diff') + ')' : 'Newer revision → (diff)') +
+      (prev
+        ? link(title.url({ diff: 'prev', oldid: rev.rev_id }), 'diff') + ') ' + link(title.url({ oldid: prev }), '← Older revision')
+        : 'diff) ← Older revision') +
+      ' | ' +
+      link(title.url(), 'Latest revision') +
+      ' (' +
+      link(title.url({ diff: 'cur', oldid: rev.rev_id }), 'diff') +
+      ') | ' +
+      (next
+        ? link(title.url({ oldid: next }), 'Newer revision →') + ' (' + link(title.url({ diff: 'next', oldid: rev.rev_id }), 'diff') + ')'
+        : 'Newer revision → (diff)') +
       `</div></div>`;
   }
 
@@ -303,9 +328,12 @@ export async function editAction(ctx: Ctx, title: Title): Promise<View | Respons
         text = merged;
         undoDiff = diffRows(latest.rev_content ?? '', merged);
         const who = undoRev.actor_name;
-        const range = afterRev && afterRev.rev_id !== undoRev.rev_parent_id ? `revisions ${afterRev.rev_id + 1}–${undoRev.rev_id}` : `revision ${undoRev.rev_id}`;
+        const range =
+          afterRev && afterRev.rev_id !== undoRev.rev_parent_id ? `revisions ${afterRev.rev_id + 1}–${undoRev.rev_id}` : `revision ${undoRev.rev_id}`;
         base.summary = `Undo ${range} by [[Special:Contributions/${who}|${who}]] ([[User talk:${who}|talk]])`;
-        base.notices.push('The edit can be undone. Please check the comparison below to verify that this is what you want to do, and then publish the changes below to finish undoing the edit.');
+        base.notices.push(
+          'The edit can be undone. Please check the comparison below to verify that this is what you want to do, and then publish the changes below to finish undoing the edit.',
+        );
       }
     }
     if (undoDiff) {
@@ -326,13 +354,15 @@ export async function editAction(ctx: Ctx, title: Title): Promise<View | Respons
     }
     // "Templates used on this page", like MediaWiki's edit form.
     const used = text.includes('{{')
-      ? (await preprocess(text, {
-          title,
-          now: new Date(),
-          fetchTemplates: (titles) => getPageTexts(db, titles),
-          linkExists: (titles) => pagesExist(db, titles),
-          server: ctx.url.origin,
-        })).templates
+      ? (
+          await preprocess(text, {
+            title,
+            now: new Date(),
+            fetchTemplates: (titles) => getPageTexts(db, titles),
+            linkExists: (titles) => pagesExist(db, titles),
+            server: ctx.url.origin,
+          })
+        ).templates
       : [];
     return { ...base, text, baseRevId: page?.page_latest ?? 0, oldid, templates: await templateList(ctx, used) };
   }
@@ -345,7 +375,9 @@ export async function editAction(ctx: Ctx, title: Title): Promise<View | Respons
   const view: EditView = { ...base, text, summary, minor, baseRevId };
 
   if (!ctx.tokenOk()) {
-    view.notices.push('Sorry! We could not process your edit due to a loss of session data. Please try again. If it still does not work, try logging out and logging back in.');
+    view.notices.push(
+      'Sorry! We could not process your edit due to a loss of session data. Please try again. If it still does not work, try logging out and logging back in.',
+    );
     view.status = 400;
     return view;
   }
@@ -364,7 +396,7 @@ export async function editAction(ctx: Ctx, title: Title): Promise<View | Respons
   }
   if (ctx.param('wpDiff') !== null) {
     const current = latest?.rev_content ?? '';
-    const before = sectionNum !== null ? getSection(current, sectionNum) ?? '' : section === 'new' ? '' : current;
+    const before = sectionNum !== null ? (getSection(current, sectionNum) ?? '') : section === 'new' ? '' : current;
     view.diff = diffRows(before, text);
     return view;
   }
@@ -410,11 +442,11 @@ export async function editAction(ctx: Ctx, title: Title): Promise<View | Respons
           ...view,
           heading: title.prefixedText,
           headingPrefix: 'Edit conflict: ',
-          text: sectionNum !== null ? getSection(freshText, sectionNum) ?? freshText : freshText,
+          text: sectionNum !== null ? (getSection(freshText, sectionNum) ?? freshText) : freshText,
           baseRevId: fresh?.page_latest ?? 0,
           isNew: !fresh,
           conflict: { yourText: text },
-          diff: diffRows(sectionNum !== null ? getSection(freshText, sectionNum) ?? '' : freshText, text),
+          diff: diffRows(sectionNum !== null ? (getSection(freshText, sectionNum) ?? '') : freshText, text),
           notices: [
             'Someone else has changed this page since you started editing it. The upper text area contains the page text as it currently exists. Your changes are shown in the lower text area. You will have to merge your changes into the existing text. <strong>Only</strong> the text in the upper text area will be saved.',
           ],
@@ -441,8 +473,7 @@ export async function editAction(ctx: Ctx, title: Title): Promise<View | Respons
 }
 
 export type EditErrorCode =
-  | 'toolong' | 'emptynewsection' | 'nosuchsection' | 'missingtitle' | 'emptypage'
-  | 'spamblacklist' | 'captcha' | 'ratelimited' | 'editconflict' | 'pagedeleted';
+  'toolong' | 'emptynewsection' | 'nosuchsection' | 'missingtitle' | 'emptypage' | 'spamblacklist' | 'captcha' | 'ratelimited' | 'editconflict' | 'pagedeleted';
 
 export type EditResult =
   | { status: 'saved'; fullText: string; revId: number; pageId: number; created: boolean; oldRevId: number; timestamp: string }
@@ -463,7 +494,13 @@ export async function performEdit(
 ): Promise<EditResult> {
   const db = ctx.db;
   const { text, summary, minor, baseRevId, section } = input;
-  const fail = (code: EditErrorCode, message: string, httpStatus = 200, extra: { match?: string; fullText?: string } = {}): EditResult => ({ status: 'error', code, message, httpStatus, ...extra });
+  const fail = (code: EditErrorCode, message: string, httpStatus = 200, extra: { match?: string; fullText?: string } = {}): EditResult => ({
+    status: 'error',
+    code,
+    message,
+    httpStatus,
+    ...extra,
+  });
   const sectionNum = section && section !== 'new' ? Number(section) : null;
   const sectionTitle = section === 'new' ? summary : null;
 
@@ -540,8 +577,13 @@ export async function performEdit(
   await afterEdit(ctx, title, result.revId, input.watch);
   const saved = await getRevision(db, result.revId, false);
   return {
-    status: 'saved', fullText, revId: result.revId, pageId: result.pageId, created: result.created,
-    oldRevId: page?.page_latest ?? 0, timestamp: saved?.rev_timestamp ?? nowIso(),
+    status: 'saved',
+    fullText,
+    revId: result.revId,
+    pageId: result.pageId,
+    created: result.created,
+    oldRevId: page?.page_latest ?? 0,
+    timestamp: saved?.rev_timestamp ?? nowIso(),
   };
 }
 
@@ -606,7 +648,10 @@ export async function rollbackAction(ctx: Ctx, title: Title): Promise<View | Res
   if (!page) return fail('There is no page with this title.', 404);
   const latest = await getRevision(db, page.page_latest, false);
   if (!latest || latest.actor_name !== from) {
-    return fail(`Cannot rollback last edit of ${escapeHtml(title.prefixedText)} by ${escapeHtml(from)}: someone else has edited the page since, or the edit was already rolled back.`, 409);
+    return fail(
+      `Cannot rollback last edit of ${escapeHtml(title.prefixedText)} by ${escapeHtml(from)}: someone else has edited the page since, or the edit was already rolled back.`,
+      409,
+    );
   }
 
   if (!ctx.isPost || !ctx.tokenOk()) {
@@ -628,9 +673,7 @@ export async function rollbackAction(ctx: Ctx, title: Title): Promise<View | Res
   if (await pingLimiter(ctx, 'rollback', title)) return errorView('Action throttled', RATE_LIMIT_MESSAGE, 429, title);
 
   const target = await db
-    .prepare(
-      `SELECT rev_id FROM revision WHERE rev_page = ? AND rev_actor != ? ORDER BY rev_id DESC LIMIT 1`,
-    )
+    .prepare(`SELECT rev_id FROM revision WHERE rev_page = ? AND rev_actor != ? ORDER BY rev_id DESC LIMIT 1`)
     .bind(page.page_id, latest.rev_actor)
     .first<{ rev_id: number }>();
   if (!target) return fail(`Cannot rollback: ${escapeHtml(from)} is the only editor of this page.`);
@@ -638,11 +681,19 @@ export async function rollbackAction(ctx: Ctx, title: Title): Promise<View | Res
   const text = targetRev.rev_content ?? '';
   const summary =
     `Reverted edits by [[Special:Contributions/${from}|${from}]] ([[User talk:${from}|talk]]) to last revision by ` +
-    (targetRev.actor_user ? `[[User:${targetRev.actor_name}|${targetRev.actor_name}]]` : `[[Special:Contributions/${targetRev.actor_name}|${targetRev.actor_name}]]`);
+    (targetRev.actor_user
+      ? `[[User:${targetRev.actor_name}|${targetRev.actor_name}]]`
+      : `[[Special:Contributions/${targetRev.actor_name}|${targetRev.actor_name}]]`);
   const actorId = await getOrCreateActor(db, ctx.user.isAnon ? null : ctx.user.id, ctx.user.name);
   const result = await saveRevision(db, {
-    title, text, summary, minor: true, actorId, userId: ctx.user.isAnon ? null : ctx.user.id,
-    baseRevId: page.page_latest, isRedirect: !!getRedirectTarget(text),
+    title,
+    text,
+    summary,
+    minor: true,
+    actorId,
+    userId: ctx.user.isAnon ? null : ctx.user.id,
+    baseRevId: page.page_latest,
+    isRedirect: !!getRedirectTarget(text),
   });
   if (result.status === 'conflict') return fail('Someone else edited the page while you were rolling back. Please try again.', 409);
   if (result.status === 'saved') {
@@ -781,10 +832,7 @@ export async function diffAction(ctx: Ctx, title: Title): Promise<View> {
     latestId: newRev.page_latest!,
     renderedHtml,
     undoHref: oldRev && can(ctx.user, 'edit') ? pageTitle.url({ action: 'edit', undoafter: oldRev.rev_id, undo: newRev.rev_id }) : undefined,
-    rollback:
-      newRev.rev_id === newRev.page_latest && can(ctx.user, 'rollback')
-        ? rollbackLink(pageTitle, await rollbackCount(db, newRev.rev_page))
-        : undefined,
+    rollback: newRev.rev_id === newRev.page_latest && can(ctx.user, 'rollback') ? rollbackLink(pageTitle, await rollbackCount(db, newRev.rev_page)) : undefined,
     noindex: true,
     ...tabs,
   };
@@ -823,7 +871,7 @@ export async function protectAction(ctx: Ctx, title: Title): Promise<View | Resp
   }
   const level = ctx.param('mwProtect-level-edit') ?? '';
   // Move protection defaults to the edit level, like MediaWiki's chained protection form.
-  const moveLevel = page ? ctx.param('mwProtect-level-move') ?? level : '';
+  const moveLevel = page ? (ctx.param('mwProtect-level-move') ?? level) : '';
   if (!PROTECTION_LEVELS.some(([l]) => l === level) || !PROTECTION_LEVELS.some(([l]) => l === moveLevel)) {
     view.notices.push('Invalid protection level.');
     return view;
@@ -840,14 +888,18 @@ export async function protectAction(ctx: Ctx, title: Title): Promise<View | Resp
     statements.push(
       level
         ? db
-            .prepare(`INSERT INTO page_restrictions (pr_page, pr_type, pr_level, pr_expiry) VALUES (?, 'edit', ?, ?)
-                      ON CONFLICT (pr_page, pr_type) DO UPDATE SET pr_level = excluded.pr_level, pr_expiry = excluded.pr_expiry`)
+            .prepare(
+              `INSERT INTO page_restrictions (pr_page, pr_type, pr_level, pr_expiry) VALUES (?, 'edit', ?, ?)
+                      ON CONFLICT (pr_page, pr_type) DO UPDATE SET pr_level = excluded.pr_level, pr_expiry = excluded.pr_expiry`,
+            )
             .bind(page.page_id, level, expiry)
         : db.prepare(`DELETE FROM page_restrictions WHERE pr_page = ? AND pr_type = 'edit'`).bind(page.page_id),
       moveLevel
         ? db
-            .prepare(`INSERT INTO page_restrictions (pr_page, pr_type, pr_level, pr_expiry) VALUES (?, 'move', ?, ?)
-                      ON CONFLICT (pr_page, pr_type) DO UPDATE SET pr_level = excluded.pr_level, pr_expiry = excluded.pr_expiry`)
+            .prepare(
+              `INSERT INTO page_restrictions (pr_page, pr_type, pr_level, pr_expiry) VALUES (?, 'move', ?, ?)
+                      ON CONFLICT (pr_page, pr_type) DO UPDATE SET pr_level = excluded.pr_level, pr_expiry = excluded.pr_expiry`,
+            )
             .bind(page.page_id, moveLevel, expiry)
         : db.prepare(`DELETE FROM page_restrictions WHERE pr_page = ? AND pr_type = 'move'`).bind(page.page_id),
     );
@@ -855,8 +907,10 @@ export async function protectAction(ctx: Ctx, title: Title): Promise<View | Resp
     statements.push(
       level
         ? db
-            .prepare(`INSERT INTO protected_titles (pt_namespace, pt_title, pt_level, pt_expiry) VALUES (?, ?, ?, ?)
-                      ON CONFLICT (pt_namespace, pt_title) DO UPDATE SET pt_level = excluded.pt_level, pt_expiry = excluded.pt_expiry`)
+            .prepare(
+              `INSERT INTO protected_titles (pt_namespace, pt_title, pt_level, pt_expiry) VALUES (?, ?, ?, ?)
+                      ON CONFLICT (pt_namespace, pt_title) DO UPDATE SET pt_level = excluded.pt_level, pt_expiry = excluded.pt_expiry`,
+            )
             .bind(title.ns, title.dbKey, level, expiry)
         : db.prepare('DELETE FROM protected_titles WHERE pt_namespace = ? AND pt_title = ?').bind(title.ns, title.dbKey),
     );
@@ -875,13 +929,17 @@ export async function protectAction(ctx: Ctx, title: Title): Promise<View | Resp
   return ctx.redirect(title.url(), 303);
 }
 
-
 // ---- watch ----------------------------------------------------------------------------------
 
 /** action=watch / action=unwatch: a POST from the ☆ tab, or a confirmation form. */
 export async function watchAction(ctx: Ctx, title: Title, watch: boolean): Promise<View | Response> {
   if (ctx.user.isAnon) {
-    return errorView('Login required', `Please <a href="${escapeAttr(Title.make(NS.SPECIAL, 'UserLogin').url({ returnto: title.prefixedDbKey }))}">log in</a> to modify your watchlist.`, 401, title);
+    return errorView(
+      'Login required',
+      `Please <a href="${escapeAttr(Title.make(NS.SPECIAL, 'UserLogin').url({ returnto: title.prefixedDbKey }))}">log in</a> to modify your watchlist.`,
+      401,
+      title,
+    );
   }
   if (!title.canExist) return errorView('Bad title', 'This page cannot be watched.', 400, title);
   if (ctx.isPost && ctx.tokenOk()) {

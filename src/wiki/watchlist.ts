@@ -38,9 +38,7 @@ export function watchStatements(db: DB, userId: number, title: Title): D1Prepare
 }
 
 export function unwatchStatements(db: DB, userId: number, title: Title): D1PreparedStatement[] {
-  return pair(title).map((t) =>
-    db.prepare('DELETE FROM watchlist WHERE wl_user = ? AND wl_namespace = ? AND wl_title = ?').bind(userId, t.ns, t.dbKey),
-  );
+  return pair(title).map((t) => db.prepare('DELETE FROM watchlist WHERE wl_user = ? AND wl_namespace = ? AND wl_title = ?').bind(userId, t.ns, t.dbKey));
 }
 
 export async function setWatched(db: DB, userId: number, title: Title, watched: boolean): Promise<void> {
@@ -65,7 +63,9 @@ export function notifyWatchersStatement(db: DB, title: Title, revId: number, edi
 export async function markSeen(db: DB, userId: number, title: Title): Promise<void> {
   if (!userId || !title.canExist) return;
   await db
-    .prepare('UPDATE watchlist SET wl_notificationtimestamp = NULL WHERE wl_user = ? AND wl_namespace = ? AND wl_title = ? AND wl_notificationtimestamp IS NOT NULL')
+    .prepare(
+      'UPDATE watchlist SET wl_notificationtimestamp = NULL WHERE wl_user = ? AND wl_namespace = ? AND wl_title = ? AND wl_notificationtimestamp IS NOT NULL',
+    )
     .bind(userId, title.ns, title.dbKey)
     .run();
 }
@@ -102,7 +102,14 @@ export async function getWatchedTitles(db: DB, userId: number): Promise<Title[]>
 
 /** Replace the whole watchlist (Special:EditWatchlist/raw). */
 export async function replaceWatchlist(db: DB, userId: number, titles: Title[]): Promise<void> {
-  const all = [...new Map(titles.filter((t) => t.canExist).flatMap(pair).map((t) => [t.key, t])).values()];
+  const all = [
+    ...new Map(
+      titles
+        .filter((t) => t.canExist)
+        .flatMap(pair)
+        .map((t) => [t.key, t]),
+    ).values(),
+  ];
   await db.batch([db.prepare('DELETE FROM watchlist WHERE wl_user = ?').bind(userId), ...insertStatements(db, userId, all)]);
 }
 

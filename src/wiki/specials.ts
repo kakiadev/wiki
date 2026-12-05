@@ -1,12 +1,37 @@
 /**
  * Special pages.
  */
-import { clearFailedLogins, createSession, destroyAllSessions, destroySession, hashPassword, isLoginThrottled, passwordNeedsRehash, recordFailedLogin, verifyPassword } from './auth';
+import {
+  clearFailedLogins,
+  createSession,
+  destroyAllSessions,
+  destroySession,
+  hashPassword,
+  isLoginThrottled,
+  passwordNeedsRehash,
+  recordFailedLogin,
+  verifyPassword,
+} from './auth';
 import { config } from './config';
 import type { Ctx } from './context';
 import {
-  countUsers, getActiveBlock, getActorByName, getAllPages, getLogs, getOrCreateActor, getProtectedPages,
-  getRandomPage, getRecentChanges, type ChangeRow, getUserByName, type UserRow, getUserGroups, listBlocks, listUsers, logStatement, pagesExist,
+  countUsers,
+  getActiveBlock,
+  getActorByName,
+  getAllPages,
+  getLogs,
+  getOrCreateActor,
+  getProtectedPages,
+  getRandomPage,
+  getRecentChanges,
+  type ChangeRow,
+  getUserByName,
+  type UserRow,
+  getUserGroups,
+  listBlocks,
+  listUsers,
+  logStatement,
+  pagesExist,
 } from './db';
 import { link, logLineHtml, logListHtml, specialPage, userLinkHtml, userPage, userTalkPage, userToolLinks } from './format';
 import { escapeAttr, escapeHtml } from './html';
@@ -78,7 +103,8 @@ const userLogin: Handler = async (ctx) => {
   const create = specialPage('CreateAccount');
   const after =
     (emailEnabled() ? `<p class="mw-passwordreset-link">${link(specialPage('PasswordReset'), 'Forgot your password?')}</p>` : '') +
-    (can(ctx.user, 'createaccount') ? `<p class="mw-createacct-benefits">Don't have an account? ${link(create, 'Join ' + config.siteName)}</p>` : '') || undefined;
+      (can(ctx.user, 'createaccount') ? `<p class="mw-createacct-benefits">Don't have an account? ${link(create, 'Join ' + config.siteName)}</p>` : '') ||
+    undefined;
   if (!ctx.user.isAnon && !ctx.isPost) {
     return formView(ctx, 'UserLogin', 'Log in', null, { intro: `<p>You are already logged in as <b>${escapeHtml(ctx.user.name)}</b>.</p>` });
   }
@@ -87,7 +113,9 @@ const userLogin: Handler = async (ctx) => {
   const rawName = ctx.param('wpName') ?? '';
   const view = formView(ctx, 'UserLogin', 'Log in', form(rawName), { after, status: 400 });
   if (!ctx.tokenOk()) {
-    view.errors.push('There seems to be a problem with your login session; this action has been canceled as a precaution against session hijacking. Please resubmit the form.');
+    view.errors.push(
+      'There seems to be a problem with your login session; this action has been canceled as a precaution against session hijacking. Please resubmit the form.',
+    );
     return view;
   }
   const result = await tryLogin(ctx, rawName, ctx.param('wpPassword') ?? '');
@@ -139,10 +167,21 @@ const createAccount: Handler = async (ctx) => {
     submit: 'Create your account',
     fields: [
       { type: 'text', name: 'wpName', label: 'Username', value: name, required: true, autocomplete: 'username', autofocus: true },
-      { type: 'password', name: 'wpPassword', label: 'Password', required: true, autocomplete: 'new-password', help: `At least ${config.minPasswordLength} characters.` },
+      {
+        type: 'password',
+        name: 'wpPassword',
+        label: 'Password',
+        required: true,
+        autocomplete: 'new-password',
+        help: `At least ${config.minPasswordLength} characters.`,
+      },
       { type: 'password', name: 'retype', label: 'Confirm password', required: true, autocomplete: 'new-password' },
       {
-        type: 'email', name: 'email', label: 'Email address (optional)', value: email, autocomplete: 'email',
+        type: 'email',
+        name: 'email',
+        label: 'Email address (optional)',
+        value: email,
+        autocomplete: 'email',
         help: emailEnabled() ? 'Needed to reset your password if you forget it. We will send a link to confirm it.' : undefined,
       },
       ...(needsCaptcha(ctx, 'createAccount') ? [{ type: 'html' as const, name: 'captcha', html: captchaHtml(captchaSiteKey()!) }] : []),
@@ -161,7 +200,8 @@ const createAccount: Handler = async (ctx) => {
   const name = normalizeUserName(rawName);
   const password = ctx.param('wpPassword') ?? '';
   if (!name) view.errors.push('That username is not valid. Usernames cannot contain #, <, >, [, ], |, {, }, :, @ or /, and cannot be an IP address.');
-  else if ((await getUserByName(ctx.db, name)) || (await getActorByName(ctx.db, name))) view.errors.push('Username entered already in use. Please choose a different name.');
+  else if ((await getUserByName(ctx.db, name)) || (await getActorByName(ctx.db, name)))
+    view.errors.push('Username entered already in use. Please choose a different name.');
   if (password.length < config.minPasswordLength) view.errors.push(`Passwords must be at least ${config.minPasswordLength} characters.`);
   if (password !== (ctx.param('retype') ?? '')) view.errors.push('The passwords you entered do not match.');
   if (name && password.toLowerCase() === name.toLowerCase()) view.errors.push('Your password must be different from your username.');
@@ -196,17 +236,19 @@ const createAccount: Handler = async (ctx) => {
     return view;
   }
   const actorId = await getOrCreateActor(ctx.db, row.user_id, name);
-  const statements = [
-    logStatement(ctx.db, { type: 'newusers', action: 'create', actorId, title: userPage(name), comment: '' }),
-  ];
+  const statements = [logStatement(ctx.db, { type: 'newusers', action: 'create', actorId, title: userPage(name), comment: '' })];
   if (isFirst) {
     for (const g of config.bootstrapGroups) {
       statements.push(ctx.db.prepare('INSERT OR IGNORE INTO user_groups (ug_user, ug_group) VALUES (?, ?)').bind(row.user_id, g));
     }
     statements.push(
       logStatement(ctx.db, {
-        type: 'rights', action: 'autopromote', actorId, title: userPage(name),
-        comment: 'First account on this wiki', params: { old: [], new: config.bootstrapGroups },
+        type: 'rights',
+        action: 'autopromote',
+        actorId,
+        title: userPage(name),
+        comment: 'First account on this wiki',
+        params: { old: [], new: config.bootstrapGroups },
       }),
     );
   }
@@ -224,12 +266,18 @@ const userLogout: Handler = async (ctx) => {
     await runWiki(destroySession(ctx.astro.cookies));
     return ctx.redirect(returnTo(ctx), 303);
   }
-  return formView(ctx, 'UserLogout', 'Log out', {
-    method: 'post',
-    action: specialPage('UserLogout').url(ctx.param('returnto') ? { returnto: ctx.param('returnto')! } : undefined),
-    submit: 'Log out',
-    fields: [],
-  }, { intro: '<p>Do you want to log out?</p>' });
+  return formView(
+    ctx,
+    'UserLogout',
+    'Log out',
+    {
+      method: 'post',
+      action: specialPage('UserLogout').url(ctx.param('returnto') ? { returnto: ctx.param('returnto')! } : undefined),
+      submit: 'Log out',
+      fields: [],
+    },
+    { intro: '<p>Do you want to log out?</p>' },
+  );
 };
 
 const changePassword: Handler = async (ctx) => {
@@ -256,7 +304,10 @@ const changePassword: Handler = async (ctx) => {
   if (next.length < config.minPasswordLength) view.errors.push(`Passwords must be at least ${config.minPasswordLength} characters.`);
   if (next !== (ctx.param('retype') ?? '')) view.errors.push('The passwords you entered do not match.');
   if (view.errors.length || !user) return view;
-  await ctx.db.prepare('UPDATE user SET user_password = ?, user_touched = ? WHERE user_id = ?').bind(await hashPassword(next), nowIso(), user.user_id).run();
+  await ctx.db
+    .prepare('UPDATE user SET user_password = ?, user_touched = ? WHERE user_id = ?')
+    .bind(await hashPassword(next), nowIso(), user.user_id)
+    .run();
   // Log out everywhere else, then start a fresh session here.
   await runWiki(destroyAllSessions(user.user_id));
   await runWiki(createSession(ctx.astro.cookies, user.user_id, ctx.secure));
@@ -332,7 +383,10 @@ const editWatchlist: Handler = async (ctx, sub) => {
   if (ctx.isPost) {
     if (!ctx.tokenOk()) errors.push('Your session expired. Please try again.');
     else if (raw) {
-      const lines = (ctx.param('wpTitles') ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const lines = (ctx.param('wpTitles') ?? '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
       const titles: Title[] = [];
       const bad: string[] = [];
       for (const line of lines) {
@@ -354,10 +408,31 @@ const editWatchlist: Handler = async (ctx, sub) => {
   const watched = await getWatchedTitles(ctx.db, ctx.user.id);
   const links = `<p>${link(specialPage('Watchlist'), 'View relevant changes')} | ${raw ? link(specialPage('EditWatchlist'), 'View and edit watchlist') : link(specialPage('EditWatchlist', 'raw'), 'Edit raw watchlist')}</p>`;
   if (raw) {
-    return formView(ctx, 'EditWatchlist', 'Edit raw watchlist', {
-      method: 'post', action: self.url(), submit: 'Update watchlist',
-      fields: [{ type: 'textarea', name: 'wpTitles', label: 'Titles', value: watched.map((t) => t.prefixedText).join('\n'), help: 'One title per line. Talk pages are watched together with their subject pages.' }],
-    }, { title: self, errors, success, intro: links + '<p>Titles on your watchlist are shown below, one per line. Add or remove lines and click "Update watchlist".</p>' });
+    return formView(
+      ctx,
+      'EditWatchlist',
+      'Edit raw watchlist',
+      {
+        method: 'post',
+        action: self.url(),
+        submit: 'Update watchlist',
+        fields: [
+          {
+            type: 'textarea',
+            name: 'wpTitles',
+            label: 'Titles',
+            value: watched.map((t) => t.prefixedText).join('\n'),
+            help: 'One title per line. Talk pages are watched together with their subject pages.',
+          },
+        ],
+      },
+      {
+        title: self,
+        errors,
+        success,
+        intro: links + '<p>Titles on your watchlist are shown below, one per line. Add or remove lines and click "Update watchlist".</p>',
+      },
+    );
   }
   const byNs = new Map<number, Title[]>();
   for (const t of watched) byNs.set(t.ns, [...(byNs.get(t.ns) ?? []), t]);
@@ -365,19 +440,36 @@ const editWatchlist: Handler = async (ctx, sub) => {
   for (const [ns, titles] of byNs) {
     html += `<h3>${escapeHtml(ns === NS.MAIN ? '(Main)' : (NAMESPACE_NAMES[ns] ?? String(ns)).replace(/_/g, ' '))}</h3><ul class="mw-watchlist-titles">`;
     html += titles
-      .map((t) => `<li><label><input type="checkbox" name="titles" value="${escapeAttr(t.prefixedText)}"> </label>${link(t)} (${link(t.talkPage(), 'talk')} | ${link(t, 'history', { action: 'history' })})</li>`)
+      .map(
+        (t) =>
+          `<li><label><input type="checkbox" name="titles" value="${escapeAttr(t.prefixedText)}"> </label>${link(t)} (${link(t.talkPage(), 'talk')} | ${link(t, 'history', { action: 'history' })})</li>`,
+      )
       .join('');
     html += '</ul>';
   }
-  return formView(ctx, 'EditWatchlist', 'Edit watchlist', watched.length ? {
-    method: 'post', action: self.url(), submit: 'Remove titles',
-    fields: [{ type: 'html', name: 'list', html }],
-  } : null, {
-    title: self, errors, success,
-    intro: links + (watched.length
-      ? `<p>Your watchlist has ${watched.length} title${watched.length === 1 ? '' : 's'}, not counting talk pages. To remove a title, check the box next to it and click "Remove titles".</p>`
-      : '<p>Your watchlist is empty.</p>'),
-  });
+  return formView(
+    ctx,
+    'EditWatchlist',
+    'Edit watchlist',
+    watched.length
+      ? {
+          method: 'post',
+          action: self.url(),
+          submit: 'Remove titles',
+          fields: [{ type: 'html', name: 'list', html }],
+        }
+      : null,
+    {
+      title: self,
+      errors,
+      success,
+      intro:
+        links +
+        (watched.length
+          ? `<p>Your watchlist has ${watched.length} title${watched.length === 1 ? '' : 's'}, not counting talk pages. To remove a title, check the box next to it and click "Remove titles".</p>`
+          : '<p>Your watchlist is empty.</p>'),
+    },
+  );
 };
 
 /** Special:AbuseLog: actions refused by rate limits, spam filters and CAPTCHAs. */
@@ -386,7 +478,11 @@ const abuseLog: Handler = async (ctx) => {
   const userParam = (ctx.param('wpSearchUser') ?? '').trim();
   const before = Number(ctx.param('offset')) || undefined;
   const limit = 50;
-  const rows = await getAbuseLog(ctx.db, { user: userParam ? (isIPAddress(userParam) ? userParam : normalizeUserName(userParam) ?? userParam) : undefined, limit: limit + 1, before });
+  const rows = await getAbuseLog(ctx.db, {
+    user: userParam ? (isIPAddress(userParam) ? userParam : (normalizeUserName(userParam) ?? userParam)) : undefined,
+    limit: limit + 1,
+    before,
+  });
   const filters: Record<string, string> = {
     ratelimit: 'a rate limit',
     spamblacklist: 'the spam blacklist',
@@ -409,11 +505,19 @@ const abuseLog: Handler = async (ctx) => {
     title: specialPage('AbuseLog'),
     action: 'special',
     noindex: true,
-    intro: '<p>Saves, moves and account creations that were refused by a rate limit, the spam blacklist, the spam filter or a CAPTCHA. Entries are kept for 90 days.</p>',
+    intro:
+      '<p>Saves, moves and account creations that were refused by a rate limit, the spam blacklist, the spam filter or a CAPTCHA. Entries are kept for 90 days.</p>',
     items,
     empty: 'No matching items in the abuse log.',
-    form: { method: 'get', action: specialPage('AbuseLog').url(), submit: 'Search', inline: true, fields: [{ type: 'text', name: 'wpSearchUser', label: 'User', value: userParam }] },
-    next: rows.length > limit ? { href: specialPage('AbuseLog').url({ wpSearchUser: userParam, offset: rows[limit - 1].afl_id }), label: 'Older entries' } : null,
+    form: {
+      method: 'get',
+      action: specialPage('AbuseLog').url(),
+      submit: 'Search',
+      inline: true,
+      fields: [{ type: 'text', name: 'wpSearchUser', label: 'User', value: userParam }],
+    },
+    next:
+      rows.length > limit ? { href: specialPage('AbuseLog').url({ wpSearchUser: userParam, offset: rows[limit - 1].afl_id }), label: 'Older entries' } : null,
   };
 };
 
@@ -433,7 +537,10 @@ const contributions: Handler = async (ctx, sub) => {
   const options = { ...changeListOptions(ctx), target };
   if (!target) {
     return formView(ctx, 'Contributions', 'User contributions', {
-      method: 'get', action: specialPage('Contributions').url(), submit: 'Search', inline: true,
+      method: 'get',
+      action: specialPage('Contributions').url(),
+      submit: 'Search',
+      inline: true,
       fields: [{ type: 'text', name: 'target', label: 'IP address or username' }],
     });
   }
@@ -467,7 +574,7 @@ const allPages: Handler = async (ctx, sub) => {
   const from = (ctx.param('from') ?? sub ?? '').replace(/ /g, '_');
   const hideRedirects = ctx.param('hideredirects') === '1';
   const limit = 200;
-  const rows = await getAllPages(ctx.db, ns, from ? Title.newFromText(from, ns)?.dbKey ?? from : '', limit, hideRedirects);
+  const rows = await getAllPages(ctx.db, ns, from ? (Title.newFromText(from, ns)?.dbKey ?? from) : '', limit, hideRedirects);
   const items = rows.slice(0, limit).map((r) => {
     const t = Title.make(r.page_namespace, r.page_title);
     const a = `<a href="${escapeAttr(t.url(r.page_is_redirect ? { redirect: 'no' } : undefined))}"${r.page_is_redirect ? ' class="mw-redirect"' : ''}>${escapeHtml(t.prefixedText)}</a>`;
@@ -483,14 +590,22 @@ const allPages: Handler = async (ctx, sub) => {
     columns: true,
     empty: 'No pages found.',
     form: {
-      method: 'get', action: specialPage('AllPages').url(), submit: 'Go', inline: true,
+      method: 'get',
+      action: specialPage('AllPages').url(),
+      submit: 'Go',
+      inline: true,
       fields: [
         { type: 'text', name: 'from', label: 'Display pages starting at', value: from.replace(/_/g, ' ') },
         { type: 'select', name: 'namespace', label: 'Namespace', value: String(ns), options: namespaceOptions(false) },
         { type: 'checkbox', name: 'hideredirects', label: 'Hide redirects', checked: hideRedirects, value: '1' },
       ],
     },
-    next: next ? { href: specialPage('AllPages').url({ from: next.text, namespace: ns, ...(hideRedirects ? { hideredirects: 1 } : {}) }), label: `Next page (${next.prefixedText})` } : null,
+    next: next
+      ? {
+          href: specialPage('AllPages').url({ from: next.text, namespace: ns, ...(hideRedirects ? { hideredirects: 1 } : {}) }),
+          label: `Next page (${next.prefixedText})`,
+        }
+      : null,
   };
   return view;
 };
@@ -509,16 +624,24 @@ const search: Handler = async (ctx) => {
     const t = Title.newFromText(q);
     if (t && (t.isSpecial || (await pagesExist(ctx.db, [t])).has(t.key))) return ctx.redirect(t.url());
   }
-  const allNs = Object.keys(NAMESPACE_NAMES).map(Number).filter((n) => n >= 0);
+  const allNs = Object.keys(NAMESPACE_NAMES)
+    .map(Number)
+    .filter((n) => n >= 0);
   let namespaces = allNs.filter((n) => ctx.param(`ns${n}`) === '1');
   if (!namespaces.length) namespaces = [NS.MAIN];
   const limit = Math.min(Math.max(Number(ctx.param('limit')) || 20, 1), 100);
   const offset = Math.max(Number(ctx.param('offset')) || 0, 0);
   const nsBoxes = allNs
-    .map((n) => `<label class="mw-search-ns"><input type="checkbox" name="ns${n}" value="1"${namespaces.includes(n) ? ' checked' : ''}> ${escapeHtml(n === NS.MAIN ? '(Main)' : NAMESPACE_NAMES[n].replace(/_/g, ' '))}</label>`)
+    .map(
+      (n) =>
+        `<label class="mw-search-ns"><input type="checkbox" name="ns${n}" value="1"${namespaces.includes(n) ? ' checked' : ''}> ${escapeHtml(n === NS.MAIN ? '(Main)' : NAMESPACE_NAMES[n].replace(/_/g, ' '))}</label>`,
+    )
     .join(' ');
   const form: FormSpec = {
-    method: 'get', action: specialPage('Search').url(), submit: 'Search', inline: true,
+    method: 'get',
+    action: specialPage('Search').url(),
+    submit: 'Search',
+    inline: true,
     fields: [
       { type: 'text', name: 'search', label: 'Search', value: q, autofocus: true },
       { type: 'hidden', name: 'fulltext', value: '1' },
@@ -575,12 +698,22 @@ const listUsersPage: Handler = async (ctx) => {
   const from = (ctx.param('username') ?? '').trim();
   const group = ctx.param('group') || undefined;
   const limit = 100;
-  const rows = await listUsers(ctx.db, from ? normalizeUserName(from) ?? from : '', limit, group);
+  const rows = await listUsers(ctx.db, from ? (normalizeUserName(from) ?? from) : '', limit, group);
   const items = rows.slice(0, limit).map((r) => {
-    const groups = r.groups ? r.groups.split(',').map((g) => g).join(', ') : '';
+    const groups = r.groups
+      ? r.groups
+          .split(',')
+          .map((g) => g)
+          .join(', ')
+      : '';
     return `${userToolLinks(r.user_name, false)}${groups ? ` (${escapeHtml(groups)})` : ''} [${r.user_editcount} edit${r.user_editcount === 1 ? '' : 's'}] <span class="mw-usercreated">Created on ${escapeHtml(formatDate(r.user_registration))}</span>`;
   });
-  const groupOptions: [string, string][] = [['', '(all)'], ...Object.keys(config.groupPermissions).filter((g) => !['*', 'user', 'autoconfirmed'].includes(g)).map((g) => [g, g] as [string, string])];
+  const groupOptions: [string, string][] = [
+    ['', '(all)'],
+    ...Object.keys(config.groupPermissions)
+      .filter((g) => !['*', 'user', 'autoconfirmed'].includes(g))
+      .map((g) => [g, g] as [string, string]),
+  ];
   return {
     kind: 'list',
     heading: 'Users list',
@@ -589,13 +722,17 @@ const listUsersPage: Handler = async (ctx) => {
     items,
     empty: 'No users found.',
     form: {
-      method: 'get', action: specialPage('ListUsers').url(), submit: 'Show', inline: true,
+      method: 'get',
+      action: specialPage('ListUsers').url(),
+      submit: 'Show',
+      inline: true,
       fields: [
         { type: 'text', name: 'username', label: 'Display users starting at', value: from },
         { type: 'select', name: 'group', label: 'Group', value: group ?? '', options: groupOptions },
       ],
     },
-    next: rows.length > limit ? { href: specialPage('ListUsers').url({ username: rows[limit].user_name, ...(group ? { group } : {}) }), label: 'Next page' } : null,
+    next:
+      rows.length > limit ? { href: specialPage('ListUsers').url({ username: rows[limit].user_name, ...(group ? { group } : {}) }), label: 'Next page' } : null,
   };
 };
 
@@ -604,7 +741,10 @@ const userRights: Handler = async (ctx, sub) => {
   const canChange = can(ctx.user, 'userrights');
   const heading = canChange ? 'User rights management' : 'User group membership';
   const lookup: FormSpec = {
-    method: 'get', action: specialPage('UserRights').url(), submit: 'Load user groups', inline: true,
+    method: 'get',
+    action: specialPage('UserRights').url(),
+    submit: 'Load user groups',
+    inline: true,
     fields: [{ type: 'text', name: 'user', label: 'Username', value: target }],
   };
   if (!target) return formView(ctx, 'UserRights', heading, lookup);
@@ -637,7 +777,12 @@ const userRights: Handler = async (ctx, sub) => {
     view.errors.push('Session data was lost. Please resubmit the form.');
     return view;
   }
-  const wanted = new Set(ctx.form!.getAll('groups').map(String).filter((g) => config.assignableGroups.includes(g)));
+  const wanted = new Set(
+    ctx
+      .form!.getAll('groups')
+      .map(String)
+      .filter((g) => config.assignableGroups.includes(g)),
+  );
   const add = config.assignableGroups.filter((g) => wanted.has(g) && !current.includes(g));
   const remove = config.assignableGroups.filter((g) => !wanted.has(g) && current.includes(g));
   if (user.user_id === ctx.user.id && remove.includes('bureaucrat')) {
@@ -650,7 +795,11 @@ const userRights: Handler = async (ctx, sub) => {
       ...add.map((g) => ctx.db.prepare('INSERT OR IGNORE INTO user_groups (ug_user, ug_group) VALUES (?, ?)').bind(user.user_id, g)),
       ...remove.map((g) => ctx.db.prepare('DELETE FROM user_groups WHERE ug_user = ? AND ug_group = ?').bind(user.user_id, g)),
       logStatement(ctx.db, {
-        type: 'rights', action: 'rights', actorId, title: userPage(user.user_name), comment: ctx.param('reason') ?? '',
+        type: 'rights',
+        action: 'rights',
+        actorId,
+        title: userPage(user.user_name),
+        comment: ctx.param('reason') ?? '',
         params: { old: current, new: [...current.filter((g) => !remove.includes(g)), ...add] },
       }),
     ];
@@ -714,7 +863,9 @@ const unblockPage: Handler = async (ctx, sub) => {
   if (!can(ctx.user, 'block')) return errorView('Permission error', 'You do not have permission to unblock users.', 403, specialPage('Unblock'));
   const target = (sub || ctx.param('wpTarget') || '').trim();
   const view = formView(ctx, 'Unblock', 'Unblock user', {
-    method: 'post', action: specialPage('Unblock').url(), submit: 'Unblock',
+    method: 'post',
+    action: specialPage('Unblock').url(),
+    submit: 'Unblock',
     fields: [
       { type: 'text', name: 'wpTarget', label: 'Username or IP address', value: target, required: true },
       { type: 'text', name: 'wpReason', label: 'Reason' },
@@ -738,7 +889,10 @@ const unblockPage: Handler = async (ctx, sub) => {
     ctx.db.prepare('DELETE FROM block WHERE bl_id = ?').bind(block.bl_id),
     logStatement(ctx.db, { type: 'block', action: 'unblock', actorId, title: userPage(name), comment: (ctx.param('wpReason') ?? '').trim() }),
   ]);
-  return formView(ctx, 'Unblock', 'Unblocked', null, { success: `${name} has been unblocked.`, after: `<p>${link(specialPage('BlockList'), 'View existing blocks')}</p>` });
+  return formView(ctx, 'Unblock', 'Unblocked', null, {
+    success: `${name} has been unblocked.`,
+    after: `<p>${link(specialPage('BlockList'), 'View existing blocks')}</p>`,
+  });
 };
 
 const blockList: Handler = async (ctx) => {
@@ -777,7 +931,13 @@ const logPage: Handler = async (ctx, sub) => {
   const rows =
     performer && !actor
       ? []
-      : await getLogs(ctx.db, { type: LOG_TYPES.some(([t]) => t === type) ? type || undefined : undefined, performer: actor?.actor_id, title: title ?? undefined, limit: limit + 1, before });
+      : await getLogs(ctx.db, {
+          type: LOG_TYPES.some(([t]) => t === type) ? type || undefined : undefined,
+          performer: actor?.actor_id,
+          title: title ?? undefined,
+          limit: limit + 1,
+          before,
+        });
   const heading = LOG_TYPES.find(([t]) => t === type)?.[1] ?? 'Logs';
   return {
     kind: 'list',
@@ -787,14 +947,20 @@ const logPage: Handler = async (ctx, sub) => {
     items: rows.slice(0, limit).map(logLineHtml),
     empty: 'No matching items in log.',
     form: {
-      method: 'get', action: specialPage('Log').url(), submit: 'Show', inline: true,
+      method: 'get',
+      action: specialPage('Log').url(),
+      submit: 'Show',
+      inline: true,
       fields: [
         { type: 'select', name: 'type', label: 'Log', value: type, options: LOG_TYPES },
         { type: 'text', name: 'user', label: 'Performer', value: performer },
         { type: 'text', name: 'page', label: 'Target', value: pageParam },
       ],
     },
-    next: rows.length > limit ? { href: specialPage('Log').url({ type, user: performer, page: pageParam, offset: rows[limit - 1].log_id }), label: 'Older entries' } : null,
+    next:
+      rows.length > limit
+        ? { href: specialPage('Log').url({ type, user: performer, page: pageParam, offset: rows[limit - 1].log_id }), label: 'Older entries' }
+        : null,
   };
 };
 
@@ -805,7 +971,14 @@ const protectedPages: Handler = async (ctx) => {
     const a = r.page_exists ? link(t) : `<a href="${escapeAttr(t.url({ action: 'edit', redlink: 1 }))}" class="new">${escapeHtml(t.prefixedText)}</a>`;
     return `${a} (${r.page_exists ? 'edit' : 'create'}=${escapeHtml(r.level)}${r.expiry ? ', expires ' + escapeHtml(formatTime(r.expiry)) : ''}) (${link(t, 'change', { action: 'protect' })})`;
   });
-  return { kind: 'list', heading: 'Protected pages', title: specialPage('ProtectedPages'), action: 'special', items, empty: 'No pages are currently protected.' };
+  return {
+    kind: 'list',
+    heading: 'Protected pages',
+    title: specialPage('ProtectedPages'),
+    action: 'special',
+    items,
+    empty: 'No pages are currently protected.',
+  };
 };
 
 // ---- Info pages -----------------------------------------------------------------------------
@@ -820,13 +993,19 @@ const statistics: Handler = async (ctx) => {
   const row = (label: string, v: number) => `<tr><td>${label}</td><td class="mw-statistics-numbers">${v.toLocaleString('en-US')}</td></tr>`;
   const n = (r: D1Result<{ n: number }>) => r.results[0]?.n ?? 0;
   return {
-    kind: 'message', heading: 'Statistics', title: specialPage('Statistics'), action: 'special',
+    kind: 'message',
+    heading: 'Statistics',
+    title: specialPage('Statistics'),
+    action: 'special',
     html: `<table class="wikitable mw-statistics-table"><tr><th colspan="2">Page statistics</th></tr>${row('Content pages', n(articles))}${row('Pages', n(pages))}<tr><th colspan="2">Edit statistics</th></tr>${row('Page edits', n(edits))}<tr><th colspan="2">User statistics</th></tr>${row(`${link(specialPage('ListUsers'), 'Registered users')}`, n(users))}</table>`,
   };
 };
 
 const version: Handler = async () => ({
-  kind: 'message', heading: 'Version', title: specialPage('Version'), action: 'special',
+  kind: 'message',
+  heading: 'Version',
+  title: specialPage('Version'),
+  action: 'special',
   html: `<p>This wiki runs <b>Kakia Wiki</b>, a MediaWiki-style wiki engine built on <a class="external" href="https://astro.build">Astro</a>, running on Cloudflare Workers with D1. It is not affiliated with MediaWiki or the Wikimedia Foundation.</p>
 <table class="wikitable"><tr><th>Component</th><th>Notes</th></tr>
 <tr><td>Wikitext parser</td><td>Port of MediaWiki's legacy parser: formatting, links, lists, tables, headings, TOC, nowiki/pre, signatures.</td></tr>
@@ -847,12 +1026,13 @@ const specialPagesList: Handler = async (ctx) => {
   return { kind: 'message', heading: 'Special pages', title: specialPage('SpecialPages'), action: 'special', html };
 };
 
-const myPage = (target: 'page' | 'talk' | 'contribs'): Handler => async (ctx) => {
-  if (ctx.user.isAnon && target !== 'contribs') return ctx.redirect(specialPage('UserLogin').url());
-  const t = target === 'page' ? userPage(ctx.user.name) : target === 'talk' ? userTalkPage(ctx.user.name) : specialPage('Contributions', ctx.user.name);
-  return ctx.redirect(t.url());
-};
-
+const myPage =
+  (target: 'page' | 'talk' | 'contribs'): Handler =>
+  async (ctx) => {
+    if (ctx.user.isAnon && target !== 'contribs') return ctx.redirect(specialPage('UserLogin').url());
+    const t = target === 'page' ? userPage(ctx.user.name) : target === 'talk' ? userTalkPage(ctx.user.name) : specialPage('Contributions', ctx.user.name);
+    return ctx.redirect(t.url());
+  };
 
 // ---- Link tables: WhatLinksHere, maintenance reports, RefreshLinks ----------------------------
 
@@ -863,7 +1043,10 @@ const whatLinksHere: Handler = async (ctx, sub) => {
   const namespace = nsParam !== null && nsParam !== '' ? Number(nsParam) : null;
   const hide = (k: string) => ctx.param(k) === '1';
   const form: FormSpec = {
-    method: 'get', action: specialPage('WhatLinksHere').url(), submit: 'Go', inline: true,
+    method: 'get',
+    action: specialPage('WhatLinksHere').url(),
+    submit: 'Go',
+    inline: true,
     fields: [
       { type: 'text', name: 'target', label: 'Page', value: target?.prefixedText ?? targetText, required: true },
       { type: 'select', name: 'namespace', label: 'Namespace', value: nsParam ?? '', options: namespaceOptions(true) },
@@ -872,18 +1055,33 @@ const whatLinksHere: Handler = async (ctx, sub) => {
       { type: 'checkbox', name: 'hideredirs', label: 'Hide redirects', checked: hide('hideredirs'), value: '1' },
     ],
   };
-  const base: Omit<ListView, 'heading' | 'items'> = { kind: 'list', title: specialPage('WhatLinksHere', target?.prefixedText), action: 'special', form, noindex: true };
+  const base: Omit<ListView, 'heading' | 'items'> = {
+    kind: 'list',
+    title: specialPage('WhatLinksHere', target?.prefixedText),
+    action: 'special',
+    form,
+    noindex: true,
+  };
   if (!target || !target.canExist) {
     return { ...base, heading: 'What links here', items: [], empty: targetText ? 'Invalid title.' : '' };
   }
   const limit = 100;
   const from = Number(ctx.param('from')) || 0;
   const rows = await getBacklinks(ctx.db, target, {
-    links: !hide('hidelinks'), transclusions: !hide('hidetrans'), redirects: !hide('hideredirs'), namespace, from, limit: limit + 1,
+    links: !hide('hidelinks'),
+    transclusions: !hide('hidetrans'),
+    redirects: !hide('hideredirs'),
+    namespace,
+    from,
+    limit: limit + 1,
   });
   const items = rows.slice(0, limit).map((r) => {
     const t = Title.make(r.page_namespace, r.page_title);
-    const notes = [r.is_redirect ? 'redirect page' : '', r.is_transclusion ? 'transclusion' : '', r.is_link && (r.is_redirect || r.is_transclusion) ? 'link' : '']
+    const notes = [
+      r.is_redirect ? 'redirect page' : '',
+      r.is_transclusion ? 'transclusion' : '',
+      r.is_link && (r.is_redirect || r.is_transclusion) ? 'link' : '',
+    ]
       .filter(Boolean)
       .join(' + ');
     const a = `<a href="${escapeAttr(t.url(r.page_is_redirect ? { redirect: 'no' } : undefined))}"${r.page_is_redirect ? ' class="mw-redirect"' : ''}>${escapeHtml(t.prefixedText)}</a>`;
@@ -905,46 +1103,65 @@ const whatLinksHere: Handler = async (ctx, sub) => {
   };
 };
 
-const wantedPage = (kind: 'pages' | 'templates' | 'categories', name: string, heading: string, unit: string): Handler => async (ctx) => {
-  const limit = 100;
-  const offset = Number(ctx.param('offset')) || 0;
-  const rows = await getWanted(ctx.db, kind, limit + 1, offset);
-  const items = rows.slice(0, limit).map((r) => {
-    const t = Title.make(r.namespace, r.title);
-    const red = `<a href="${escapeAttr(t.url({ action: 'edit', redlink: 1 }))}" class="new" title="${escapeAttr(t.prefixedText + ' (page does not exist)')}">${escapeHtml(t.prefixedText)}</a>`;
-    return `${red} (${link(specialPage('WhatLinksHere', t.prefixedText), `${r.n} ${r.n === 1 ? unit : unit + 's'}`)})`;
-  });
-  return {
-    kind: 'list', heading, title: specialPage(name), action: 'special', items, empty: 'There are no results for this report.',
-    intro: '<p>The following pages are linked to but do not exist, most-wanted first.</p>',
-    next: rows.length > limit ? { href: specialPage(name).url({ offset: offset + limit }), label: `Next ${limit}` } : null,
+const wantedPage =
+  (kind: 'pages' | 'templates' | 'categories', name: string, heading: string, unit: string): Handler =>
+  async (ctx) => {
+    const limit = 100;
+    const offset = Number(ctx.param('offset')) || 0;
+    const rows = await getWanted(ctx.db, kind, limit + 1, offset);
+    const items = rows.slice(0, limit).map((r) => {
+      const t = Title.make(r.namespace, r.title);
+      const red = `<a href="${escapeAttr(t.url({ action: 'edit', redlink: 1 }))}" class="new" title="${escapeAttr(t.prefixedText + ' (page does not exist)')}">${escapeHtml(t.prefixedText)}</a>`;
+      return `${red} (${link(specialPage('WhatLinksHere', t.prefixedText), `${r.n} ${r.n === 1 ? unit : unit + 's'}`)})`;
+    });
+    return {
+      kind: 'list',
+      heading,
+      title: specialPage(name),
+      action: 'special',
+      items,
+      empty: 'There are no results for this report.',
+      intro: '<p>The following pages are linked to but do not exist, most-wanted first.</p>',
+      next: rows.length > limit ? { href: specialPage(name).url({ offset: offset + limit }), label: `Next ${limit}` } : null,
+    };
   };
-};
 
-const lonelyPage = (kind: 'uncategorized' | 'deadend', name: string, heading: string, intro: string): Handler => async (ctx) => {
-  const limit = 200;
-  const offset = Number(ctx.param('offset')) || 0;
-  const ns = Number(ctx.param('namespace') ?? 0) || 0;
-  const rows = await getLonelyPages(ctx.db, kind, ns, limit + 1, offset);
-  return {
-    kind: 'list', heading, title: specialPage(name), action: 'special', columns: true, intro: `<p>${intro}</p>`,
-    items: rows.slice(0, limit).map((r) => link(Title.make(r.page_namespace, r.page_title))),
-    empty: 'There are no results for this report.',
-    next: rows.length > limit ? { href: specialPage(name).url({ offset: offset + limit, namespace: ns }), label: `Next ${limit}` } : null,
+const lonelyPage =
+  (kind: 'uncategorized' | 'deadend', name: string, heading: string, intro: string): Handler =>
+  async (ctx) => {
+    const limit = 200;
+    const offset = Number(ctx.param('offset')) || 0;
+    const ns = Number(ctx.param('namespace') ?? 0) || 0;
+    const rows = await getLonelyPages(ctx.db, kind, ns, limit + 1, offset);
+    return {
+      kind: 'list',
+      heading,
+      title: specialPage(name),
+      action: 'special',
+      columns: true,
+      intro: `<p>${intro}</p>`,
+      items: rows.slice(0, limit).map((r) => link(Title.make(r.page_namespace, r.page_title))),
+      empty: 'There are no results for this report.',
+      next: rows.length > limit ? { href: specialPage(name).url({ offset: offset + limit, namespace: ns }), label: `Next ${limit}` } : null,
+    };
   };
-};
 
 /** Rebuild the link tables for every page, a batch per request (like refreshLinks.php). */
 const refreshLinks: Handler = async (ctx) => {
-  if (!can(ctx.user, 'refreshlinks')) return errorView('Permission error', 'You do not have permission to rebuild the link tables.', 403, specialPage('RefreshLinks'));
+  if (!can(ctx.user, 'refreshlinks'))
+    return errorView('Permission error', 'You do not have permission to rebuild the link tables.', 403, specialPage('RefreshLinks'));
   const batch = 20;
-  const intro = '<p>Rebuilds the link tables (links, transclusions, categories, redirects and page properties) for every page. Run it once after upgrading from a version without link tables, or after changing templates that many pages use.</p>';
+  const intro =
+    '<p>Rebuilds the link tables (links, transclusions, categories, redirects and page properties) for every page. Run it once after upgrading from a version without link tables, or after changing templates that many pages use.</p>';
   const formFor = (from: number, submit: string): FormSpec => ({
-    method: 'post', action: specialPage('RefreshLinks').url(), submit,
+    method: 'post',
+    action: specialPage('RefreshLinks').url(),
+    submit,
     fields: [{ type: 'hidden', name: 'from', value: String(from) }],
   });
   if (!ctx.isPost) return formView(ctx, 'RefreshLinks', 'Refresh links', formFor(0, 'Start'), { intro });
-  if (!ctx.tokenOk()) return formView(ctx, 'RefreshLinks', 'Refresh links', formFor(0, 'Start'), { intro, errors: ['Your session expired. Please try again.'] });
+  if (!ctx.tokenOk())
+    return formView(ctx, 'RefreshLinks', 'Refresh links', formFor(0, 'Start'), { intro, errors: ['Your session expired. Please try again.'] });
 
   const from = Number(ctx.param('from')) || 0;
   const pages = await getPagesFrom(ctx.db, from, batch + 1);
@@ -955,7 +1172,10 @@ const refreshLinks: Handler = async (ctx) => {
   const done = pages.length <= batch;
   const lastId = pages.slice(0, batch).at(-1)?.page_id ?? from;
   if (done) {
-    return formView(ctx, 'RefreshLinks', 'Refresh links', null, { intro, success: `Done. Link tables are up to date for all ${total.n.toLocaleString('en-US')} pages.` });
+    return formView(ctx, 'RefreshLinks', 'Refresh links', null, {
+      intro,
+      success: `Done. Link tables are up to date for all ${total.n.toLocaleString('en-US')} pages.`,
+    });
   }
   return formView(ctx, 'RefreshLinks', 'Refresh links', formFor(pages[batch].page_id, 'Continue'), {
     intro,
@@ -969,7 +1189,7 @@ const refreshLinks: Handler = async (ctx) => {
 const categoriesPage: Handler = async (ctx) => {
   const limit = 200;
   const from = (ctx.param('from') ?? '').trim().replace(/ /g, '_');
-  const fromKey = from ? Title.newFromText(from, NS.CATEGORY)?.dbKey ?? from : '';
+  const fromKey = from ? (Title.newFromText(from, NS.CATEGORY)?.dbKey ?? from) : '';
   const { results } = await ctx.db
     .prepare(
       `SELECT name, sum(n) AS n FROM (
@@ -979,7 +1199,10 @@ const categoriesPage: Handler = async (ctx) => {
     )
     .bind(fromKey, limit + 1)
     .all<{ name: string; n: number }>();
-  const info = await categoryInfo(ctx.db, results.slice(0, limit).map((r) => r.name));
+  const info = await categoryInfo(
+    ctx.db,
+    results.slice(0, limit).map((r) => r.name),
+  );
   const items = results.slice(0, limit).map((r) => {
     const t = Title.make(NS.CATEGORY, r.name);
     const exists = info.get(r.name)?.exists;
@@ -987,10 +1210,21 @@ const categoriesPage: Handler = async (ctx) => {
     return `${a} (${r.n} ${r.n === 1 ? 'member' : 'members'})`;
   });
   return {
-    kind: 'list', heading: 'Categories', title: specialPage('Categories'), action: 'special', items, columns: true,
+    kind: 'list',
+    heading: 'Categories',
+    title: specialPage('Categories'),
+    action: 'special',
+    items,
+    columns: true,
     intro: '<p>The following categories exist on the wiki, or have pages in them.</p>',
     empty: 'There are no categories yet.',
-    form: { method: 'get', action: specialPage('Categories').url(), submit: 'Go', inline: true, fields: [{ type: 'text', name: 'from', label: 'Display categories starting at', value: from.replace(/_/g, ' ') }] },
+    form: {
+      method: 'get',
+      action: specialPage('Categories').url(),
+      submit: 'Go',
+      inline: true,
+      fields: [{ type: 'text', name: 'from', label: 'Display categories starting at', value: from.replace(/_/g, ' ') }],
+    },
     next: results.length > limit ? { href: specialPage('Categories').url({ from: results[limit].name }), label: 'Next page' } : null,
   };
 };
@@ -1006,7 +1240,11 @@ const unusedCategories: Handler = async (ctx) => {
     )
     .all<{ page_title: string }>();
   return {
-    kind: 'list', heading: 'Unused categories', title: specialPage('UnusedCategories'), action: 'special', columns: true,
+    kind: 'list',
+    heading: 'Unused categories',
+    title: specialPage('UnusedCategories'),
+    action: 'special',
+    columns: true,
     intro: '<p>The following category pages exist, although no other page or category uses them.</p>',
     items: results.map((r) => link(Title.make(NS.CATEGORY, r.page_title))),
     empty: 'There are no results for this report.',
@@ -1018,7 +1256,14 @@ export const SPECIAL_PAGES: SpecialPage[] = [
   { name: 'CreateAccount', heading: 'Create account', group: 'Login / create account', handler: createAccount, public: true },
   { name: 'UserLogout', heading: 'Log out', group: 'Login / create account', handler: userLogout, public: true, restricted: (c) => !c.user.isAnon },
   { name: 'PasswordReset', heading: 'Reset password', group: 'Login / create account', handler: passwordReset, public: true, restricted: () => emailEnabled() },
-  { name: 'ConfirmEmail', heading: 'Confirm email address', group: 'Users and rights', handler: confirmEmail, public: true, restricted: (c) => emailEnabled() && !c.user.isAnon },
+  {
+    name: 'ConfirmEmail',
+    heading: 'Confirm email address',
+    group: 'Users and rights',
+    handler: confirmEmail,
+    public: true,
+    restricted: (c) => emailEnabled() && !c.user.isAnon,
+  },
   { name: 'ChangeEmail', heading: 'Change or remove email address', group: 'Users and rights', handler: changeEmail, restricted: (c) => !c.user.isAnon },
   { name: 'Preferences', heading: 'Preferences', group: 'Users and rights', handler: preferences, restricted: (c) => !c.user.isAnon },
   { name: 'ChangePassword', heading: 'Change password', group: 'Login / create account', handler: changePassword, restricted: (c) => !c.user.isAnon },
@@ -1030,16 +1275,42 @@ export const SPECIAL_PAGES: SpecialPage[] = [
   { name: 'AllPages', heading: 'All pages', group: 'Lists of pages', handler: allPages },
   { name: 'ProtectedPages', heading: 'Protected pages', group: 'Lists of pages', handler: protectedPages },
   { name: 'Categories', heading: 'Categories', group: 'Lists of pages', handler: categoriesPage },
-  { name: 'Upload', heading: 'Upload file', group: 'Media reports and uploads', handler: uploadSpecial, restricted: (c) => !!fileStore() && can(c.user, 'upload') },
+  {
+    name: 'Upload',
+    heading: 'Upload file',
+    group: 'Media reports and uploads',
+    handler: uploadSpecial,
+    restricted: (c) => !!fileStore() && can(c.user, 'upload'),
+  },
   { name: 'ListFiles', heading: 'File list', group: 'Media reports and uploads', handler: listFilesSpecial },
   { name: 'FilePath', heading: 'File path', group: 'Media reports and uploads', handler: filePathSpecial },
   { name: 'UnusedCategories', heading: 'Unused categories', group: 'Maintenance reports', handler: unusedCategories },
   { name: 'WhatLinksHere', heading: 'What links here', group: 'Page tools', handler: whatLinksHere },
   { name: 'WantedPages', heading: 'Wanted pages', group: 'Maintenance reports', handler: wantedPage('pages', 'WantedPages', 'Wanted pages', 'link') },
-  { name: 'WantedTemplates', heading: 'Wanted templates', group: 'Maintenance reports', handler: wantedPage('templates', 'WantedTemplates', 'Wanted templates', 'transclusion') },
-  { name: 'WantedCategories', heading: 'Wanted categories', group: 'Maintenance reports', handler: wantedPage('categories', 'WantedCategories', 'Wanted categories', 'member') },
-  { name: 'UncategorizedPages', heading: 'Uncategorized pages', group: 'Maintenance reports', handler: lonelyPage('uncategorized', 'UncategorizedPages', 'Uncategorized pages', 'The following pages are not in any category.') },
-  { name: 'DeadendPages', heading: 'Dead-end pages', group: 'Maintenance reports', handler: lonelyPage('deadend', 'DeadendPages', 'Dead-end pages', 'The following pages do not link to other pages in this wiki.') },
+  {
+    name: 'WantedTemplates',
+    heading: 'Wanted templates',
+    group: 'Maintenance reports',
+    handler: wantedPage('templates', 'WantedTemplates', 'Wanted templates', 'transclusion'),
+  },
+  {
+    name: 'WantedCategories',
+    heading: 'Wanted categories',
+    group: 'Maintenance reports',
+    handler: wantedPage('categories', 'WantedCategories', 'Wanted categories', 'member'),
+  },
+  {
+    name: 'UncategorizedPages',
+    heading: 'Uncategorized pages',
+    group: 'Maintenance reports',
+    handler: lonelyPage('uncategorized', 'UncategorizedPages', 'Uncategorized pages', 'The following pages are not in any category.'),
+  },
+  {
+    name: 'DeadendPages',
+    heading: 'Dead-end pages',
+    group: 'Maintenance reports',
+    handler: lonelyPage('deadend', 'DeadendPages', 'Dead-end pages', 'The following pages do not link to other pages in this wiki.'),
+  },
   { name: 'MovePage', heading: 'Move page', group: 'Page tools', handler: movePageSpecial, restricted: (c) => can(c.user, 'move') },
   { name: 'Undelete', heading: 'Undelete pages', group: 'Page tools', handler: undeleteSpecial, restricted: (c) => can(c.user, 'undelete') },
   { name: 'RefreshLinks', heading: 'Refresh links', group: 'Wiki data and tools', handler: refreshLinks, restricted: (c) => can(c.user, 'refreshlinks') },
@@ -1084,7 +1355,12 @@ export async function runSpecialPage(ctx: Ctx, title: Title): Promise<View | Res
   const [name, ...rest] = title.dbKey.split('/');
   const sp = findSpecialPage(name);
   if (!sp) {
-    return errorView('No such special page', `You have requested an invalid special page. A list of valid special pages can be found at ${link(specialPage('SpecialPages'), 'Special pages')}.`, 404, title);
+    return errorView(
+      'No such special page',
+      `You have requested an invalid special page. A list of valid special pages can be found at ${link(specialPage('SpecialPages'), 'Special pages')}.`,
+      404,
+      title,
+    );
   }
   // Canonicalise the URL (Special:recentchanges → Special:RecentChanges).
   if (sp.name !== name && !ctx.isPost) {
