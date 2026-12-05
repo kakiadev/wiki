@@ -111,7 +111,7 @@ export function buildTree(text: string, mode: TreeMode): PNode[] {
     // Only the <onlyinclude> parts are transcluded.
     const pieces: string[] = [];
     const re = /<onlyinclude>([\s\S]*?)(?:<\/onlyinclude>|$)/gi;
-    for (let m; (m = re.exec(text)); ) pieces.push(m[1]);
+    for (let m; (m = re.exec(text));) pieces.push(m[1]);
     text = pieces.join('');
   }
 
@@ -406,7 +406,9 @@ export class Preprocessor {
       properties: this.properties,
       existenceLinks: [...this.existenceLinks.values()],
       volatile: this.volatile,
-      templates: [...this.used.values()], warnings: [...this.warnings] };
+      templates: [...this.used.values()],
+      warnings: [...this.warnings],
+    };
   }
 
   /** Expand only {{subst:…}} calls, leaving the rest of the source as it was. */
@@ -902,7 +904,7 @@ const FUNCTIONS: Record<string, ParserFunction> = {
     const forms: string[] = [];
     for (let i = 0; i < args.length; i++) forms.push(await arg(args, i));
     if (!forms.length) return '';
-    return Math.abs(n) === 1 ? forms[0] : forms[1] ?? forms[0];
+    return Math.abs(n) === 1 ? forms[0] : (forms[1] ?? forms[0]);
   },
 
   padleft: async (_p, first, args) => pad(first, await arg(args, 0), args[1] ? await args[1].full() : '0', 'left'),
@@ -986,34 +988,90 @@ export function formatDate(format: string, dateText: string, now: Date): string 
   for (let i = 0; i < format.length; i++) {
     const c = format[i];
     switch (c) {
-      case 'Y': out += Y; break;
-      case 'y': out += pad2(Y % 100); break;
-      case 'L': out += leap ? '1' : '0'; break;
-      case 'o': out += isoWeek(d).year; break;
-      case 'n': out += mo + 1; break;
-      case 'm': out += pad2(mo + 1); break;
-      case 'M': out += MONTHS[mo].slice(0, 3); break;
-      case 'F': out += MONTHS[mo]; break;
-      case 't': out += new Date(Date.UTC(Y, mo + 1, 0)).getUTCDate(); break;
-      case 'j': out += day; break;
-      case 'd': out += pad2(day); break;
-      case 'z': out += Math.floor((Date.UTC(Y, mo, day) - Date.UTC(Y, 0, 1)) / 864e5); break;
-      case 'W': out += pad2(isoWeek(d).week); break;
-      case 'D': out += DAYS[d.getUTCDay()].slice(0, 3); break;
-      case 'l': out += DAYS[d.getUTCDay()]; break;
-      case 'N': out += d.getUTCDay() || 7; break;
-      case 'w': out += d.getUTCDay(); break;
-      case 'a': out += h < 12 ? 'am' : 'pm'; break;
-      case 'A': out += h < 12 ? 'AM' : 'PM'; break;
-      case 'g': out += h % 12 || 12; break;
-      case 'h': out += pad2(h % 12 || 12); break;
-      case 'G': out += h; break;
-      case 'H': out += pad2(h); break;
-      case 'i': out += pad2(d.getUTCMinutes()); break;
-      case 's': out += pad2(d.getUTCSeconds()); break;
-      case 'U': out += Math.floor(d.getTime() / 1000); break;
-      case 'c': out += d.toISOString().slice(0, 19) + '+00:00'; break;
-      case 'r': out += `${DAYS[d.getUTCDay()].slice(0, 3)}, ${pad2(day)} ${MONTHS[mo].slice(0, 3)} ${Y} ${pad2(h)}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())} +0000`; break;
+      case 'Y':
+        out += Y;
+        break;
+      case 'y':
+        out += pad2(Y % 100);
+        break;
+      case 'L':
+        out += leap ? '1' : '0';
+        break;
+      case 'o':
+        out += isoWeek(d).year;
+        break;
+      case 'n':
+        out += mo + 1;
+        break;
+      case 'm':
+        out += pad2(mo + 1);
+        break;
+      case 'M':
+        out += MONTHS[mo].slice(0, 3);
+        break;
+      case 'F':
+        out += MONTHS[mo];
+        break;
+      case 't':
+        out += new Date(Date.UTC(Y, mo + 1, 0)).getUTCDate();
+        break;
+      case 'j':
+        out += day;
+        break;
+      case 'd':
+        out += pad2(day);
+        break;
+      case 'z':
+        out += Math.floor((Date.UTC(Y, mo, day) - Date.UTC(Y, 0, 1)) / 864e5);
+        break;
+      case 'W':
+        out += pad2(isoWeek(d).week);
+        break;
+      case 'D':
+        out += DAYS[d.getUTCDay()].slice(0, 3);
+        break;
+      case 'l':
+        out += DAYS[d.getUTCDay()];
+        break;
+      case 'N':
+        out += d.getUTCDay() || 7;
+        break;
+      case 'w':
+        out += d.getUTCDay();
+        break;
+      case 'a':
+        out += h < 12 ? 'am' : 'pm';
+        break;
+      case 'A':
+        out += h < 12 ? 'AM' : 'PM';
+        break;
+      case 'g':
+        out += h % 12 || 12;
+        break;
+      case 'h':
+        out += pad2(h % 12 || 12);
+        break;
+      case 'G':
+        out += h;
+        break;
+      case 'H':
+        out += pad2(h);
+        break;
+      case 'i':
+        out += pad2(d.getUTCMinutes());
+        break;
+      case 's':
+        out += pad2(d.getUTCSeconds());
+        break;
+      case 'U':
+        out += Math.floor(d.getTime() / 1000);
+        break;
+      case 'c':
+        out += d.toISOString().slice(0, 19) + '+00:00';
+        break;
+      case 'r':
+        out += `${DAYS[d.getUTCDay()].slice(0, 3)}, ${pad2(day)} ${MONTHS[mo].slice(0, 3)} ${Y} ${pad2(h)}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())} +0000`;
+        break;
       case '\\':
         if (i + 1 < format.length) out += format[++i];
         else out += '\\';
@@ -1112,7 +1170,10 @@ type Token = { kind: 'num'; value: number } | { kind: 'op'; value: string };
 
 function tokenize(expr: string): Token[] {
   const tokens: Token[] = [];
-  const s = expr.replace(/\u2212/g, '-').replace(/\u00d7/g, '*').replace(/\u00f7/g, '/');
+  const s = expr
+    .replace(/\u2212/g, '-')
+    .replace(/\u00d7/g, '*')
+    .replace(/\u00f7/g, '/');
   let i = 0;
   while (i < s.length) {
     const c = s[i];

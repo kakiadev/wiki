@@ -69,13 +69,39 @@ const MARK = '\u007f';
 const MARK_RE = /\u007f([MBT])(\d+)\u007f/g;
 
 const BEHAVIOR_SWITCHES = [
-  'NOTOC', 'FORCETOC', 'TOC', 'NOEDITSECTION', 'NEWSECTIONLINK', 'NONEWSECTIONLINK', 'NOGALLERY',
-  'HIDDENCAT', 'NOCONTENTCONVERT', 'NOCC', 'NOTITLECONVERT', 'NOTC', 'INDEX', 'NOINDEX',
-  'STATICREDIRECT', 'DISAMBIG', 'EXPECTUNUSEDCATEGORY',
+  'NOTOC',
+  'FORCETOC',
+  'TOC',
+  'NOEDITSECTION',
+  'NEWSECTIONLINK',
+  'NONEWSECTIONLINK',
+  'NOGALLERY',
+  'HIDDENCAT',
+  'NOCONTENTCONVERT',
+  'NOCC',
+  'NOTITLECONVERT',
+  'NOTC',
+  'INDEX',
+  'NOINDEX',
+  'STATICREDIRECT',
+  'DISAMBIG',
+  'EXPECTUNUSEDCATEGORY',
 ];
 
 /** Behaviour switches stored as page properties (MediaWiki's page_props). */
-const PAGE_PROP_SWITCHES = new Set(['HIDDENCAT', 'NOINDEX', 'INDEX', 'NEWSECTIONLINK', 'NONEWSECTIONLINK', 'NOTOC', 'NOEDITSECTION', 'NOGALLERY', 'DISAMBIG', 'EXPECTUNUSEDCATEGORY', 'STATICREDIRECT']);
+const PAGE_PROP_SWITCHES = new Set([
+  'HIDDENCAT',
+  'NOINDEX',
+  'INDEX',
+  'NEWSECTIONLINK',
+  'NONEWSECTIONLINK',
+  'NOTOC',
+  'NOEDITSECTION',
+  'NOGALLERY',
+  'DISAMBIG',
+  'EXPECTUNUSEDCATEGORY',
+  'STATICREDIRECT',
+]);
 
 const REDIRECT_RE = /^\s*#REDIRECT\s*:?\s*\[\[([^\[\]|\n]+)(?:\|[^\[\]\n]*)?\]\]/i;
 
@@ -286,9 +312,7 @@ function linkOpenTag(link: LinkRecord, existing: Set<string>, current: Title): s
       if (t.equals(current) && !t.fragment) return '<a class="mw-selflink selflink">';
       const exists = t.isSpecial || existing.has(t.key);
       if (exists) return `<a href="${escapeAttr(t.url())}" title="${escapeAttr(t.prefixedText)}">`;
-      return `<a href="${escapeAttr(t.url({ action: 'edit', redlink: 1 }))}" class="new" title="${escapeAttr(
-        t.prefixedText + ' (page does not exist)',
-      )}">`;
+      return `<a href="${escapeAttr(t.url({ action: 'edit', redlink: 1 }))}" class="new" title="${escapeAttr(t.prefixedText + ' (page does not exist)')}">`;
     }
   }
 }
@@ -297,9 +321,7 @@ function linkOpenTag(link: LinkRecord, existing: Set<string>, current: Title): s
 function stripExtensionTags(text: string, st: ParserState): string {
   text = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
   text = text.replace(/<nowiki\s*\/>/gi, '');
-  text = text.replace(/<nowiki(?:\s[^>]*)?>([\s\S]*?)(?:<\/nowiki>|$)/gi, (_, inner: string) =>
-    st.mark(escapeHtml(decodeHtmlEntities(inner))),
-  );
+  text = text.replace(/<nowiki(?:\s[^>]*)?>([\s\S]*?)(?:<\/nowiki>|$)/gi, (_, inner: string) => st.mark(escapeHtml(decodeHtmlEntities(inner))));
   text = text.replace(/<pre(\s[^>]*)?>([\s\S]*?)(?:<\/pre>|$)/gi, (_, attrs: string | undefined, inner: string) =>
     st.mark(`<pre${sanitizeAttributes(attrs ?? '', 'pre')}>${escapeHtml(inner.replace(/^\n/, ''))}</pre>`, 'B'),
   );
@@ -479,7 +501,9 @@ function doHeadings(text: string, marks: HeadingMark[]): string {
 
 /** Plain text of parsed inline HTML (markers resolved and removed), for alt and title attributes. */
 function plainText(html: string, st: ParserState): string {
-  return decodeHtmlEntities(stripTags(st.unmark(html).replace(/\u007f[^\u007f]*\u007f/g, ''))).replace(/\s+/g, ' ').trim();
+  return decodeHtmlEntities(stripTags(st.unmark(html).replace(/\u007f[^\u007f]*\u007f/g, '')))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** [[File:Name|options|caption]] → a marker resolved once the file's size is known. */
@@ -652,24 +676,59 @@ export function doQuotes(line: string): string {
     }
     const len = r.length;
     if (len === 2) {
-      if (state === 'i') { output += '</i>'; state = ''; }
-      else if (state === 'bi') { output += '</i>'; state = 'b'; }
-      else if (state === 'ib') { output += '</b></i><b>'; state = 'b'; }
-      else if (state === 'both') { output += `<b><i>${buffer}</i>`; state = 'b'; }
-      else { output += '<i>'; state += 'i'; }
+      if (state === 'i') {
+        output += '</i>';
+        state = '';
+      } else if (state === 'bi') {
+        output += '</i>';
+        state = 'b';
+      } else if (state === 'ib') {
+        output += '</b></i><b>';
+        state = 'b';
+      } else if (state === 'both') {
+        output += `<b><i>${buffer}</i>`;
+        state = 'b';
+      } else {
+        output += '<i>';
+        state += 'i';
+      }
     } else if (len === 3) {
-      if (state === 'b') { output += '</b>'; state = ''; }
-      else if (state === 'bi') { output += '</i></b><i>'; state = 'i'; }
-      else if (state === 'ib') { output += '</b>'; state = 'i'; }
-      else if (state === 'both') { output += `<i><b>${buffer}</b>`; state = 'i'; }
-      else { output += '<b>'; state += 'b'; }
+      if (state === 'b') {
+        output += '</b>';
+        state = '';
+      } else if (state === 'bi') {
+        output += '</i></b><i>';
+        state = 'i';
+      } else if (state === 'ib') {
+        output += '</b>';
+        state = 'i';
+      } else if (state === 'both') {
+        output += `<i><b>${buffer}</b>`;
+        state = 'i';
+      } else {
+        output += '<b>';
+        state += 'b';
+      }
     } else if (len === 5) {
-      if (state === 'b') { output += '</b><i>'; state = 'i'; }
-      else if (state === 'i') { output += '</i><b>'; state = 'b'; }
-      else if (state === 'bi') { output += '</i></b>'; state = ''; }
-      else if (state === 'ib') { output += '</b></i>'; state = ''; }
-      else if (state === 'both') { output += `<i><b>${buffer}</b></i>`; state = ''; }
-      else { buffer = ''; state = 'both'; }
+      if (state === 'b') {
+        output += '</b><i>';
+        state = 'i';
+      } else if (state === 'i') {
+        output += '</i><b>';
+        state = 'b';
+      } else if (state === 'bi') {
+        output += '</i></b>';
+        state = '';
+      } else if (state === 'ib') {
+        output += '</b></i>';
+        state = '';
+      } else if (state === 'both') {
+        output += `<i><b>${buffer}</b></i>`;
+        state = '';
+      } else {
+        buffer = '';
+        state = 'both';
+      }
     }
   }
   if (state === 'b' || state === 'ib') output += '</b>';
@@ -680,7 +739,8 @@ export function doQuotes(line: string): string {
 }
 
 const OPEN_MATCH = /(?:<table|<h1|<h2|<h3|<h4|<h5|<h6|<pre|<tr|<p[\s>]|<ul|<ol|<dl|<li|<\/tr|<\/td|<\/th|<div)/i;
-const CLOSE_MATCH = /(?:<\/table|<\/h1|<\/h2|<\/h3|<\/h4|<\/h5|<\/h6|<td|<th|<\/?blockquote|<\/div|<hr|<\/pre|<\/p>|<\/ul|<\/ol|<\/dl|<\/?center|\u007fH\d+[OC]\u007f|\u007fTOC\u007f|\u007fB\d+\u007f)/i;
+const CLOSE_MATCH =
+  /(?:<\/table|<\/h1|<\/h2|<\/h3|<\/h4|<\/h5|<\/h6|<td|<th|<\/?blockquote|<\/div|<hr|<\/pre|<\/p>|<\/ul|<\/ol|<\/dl|<\/?center|\u007fH\d+[OC]\u007f|\u007fTOC\u007f|\u007fB\d+\u007f)/i;
 
 /** Lists, definition lists, indentation, <pre> by leading space, <hr>, and paragraphs. */
 function doBlockLevels(text: string): string {
@@ -841,24 +901,24 @@ export function preSaveTransform(text: string, userName: string, isAnon: boolean
   text = text.replace(/\r\n?/g, '\n').replace(/[ \t\n]+$/, '');
   // Leave signatures inside <nowiki>/<pre> alone.
   const parts = text.split(/(<nowiki>[\s\S]*?<\/nowiki>|<pre[\s\S]*?<\/pre>|<!--[\s\S]*?-->)/i);
-  const sigName = isAnon
-    ? `[[Special:Contributions/${userName}|${userName}]]`
-    : `[[User:${userName}|${userName}]] ([[User talk:${userName}|talk]])`;
+  const sigName = isAnon ? `[[Special:Contributions/${userName}|${userName}]]` : `[[User:${userName}|${userName}]] ([[User talk:${userName}|talk]])`;
   const ts = formatTime(now.toISOString()) + ' (UTC)';
   return parts
     .map((p, i) => {
       if (i % 2 === 1) return p;
-      return p
-        .replace(/~~~~~/g, ts)
-        .replace(/~~~~/g, `${sigName} ${ts}`)
-        .replace(/~~~/g, sigName)
-        // Pipe trick: [[Foo (bar)|]] → [[Foo (bar)|Foo]], [[Help:Foo|]] → [[Help:Foo|Foo]]
-        .replace(/\[\[([^\[\]|\n]+)\|\]\]/g, (_, target: string) => {
-          let label = target.replace(/^:/, '');
-          label = label.replace(/^[^:]*:/, (m) => (Title.newFromText(m + 'X')?.ns ? '' : m));
-          label = label.replace(/\s*\([^()]*\)\s*$/, '').replace(/,.*$/, '');
-          return `[[${target}|${label.trim()}]]`;
-        });
+      return (
+        p
+          .replace(/~~~~~/g, ts)
+          .replace(/~~~~/g, `${sigName} ${ts}`)
+          .replace(/~~~/g, sigName)
+          // Pipe trick: [[Foo (bar)|]] → [[Foo (bar)|Foo]], [[Help:Foo|]] → [[Help:Foo|Foo]]
+          .replace(/\[\[([^\[\]|\n]+)\|\]\]/g, (_, target: string) => {
+            let label = target.replace(/^:/, '');
+            label = label.replace(/^[^:]*:/, (m) => (Title.newFromText(m + 'X')?.ns ? '' : m));
+            label = label.replace(/\s*\([^()]*\)\s*$/, '').replace(/,.*$/, '');
+            return `[[${target}|${label.trim()}]]`;
+          })
+      );
     })
     .join('');
 }
