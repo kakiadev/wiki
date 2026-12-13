@@ -14,6 +14,7 @@ import type { Ctx } from './context';
 import { getUserById, getUserByName, type UserRow } from './db';
 import { formatComment, link, specialPage } from './format';
 import { escapeHtml } from './html';
+import { isSkin, SKIN_LABELS } from './skins';
 import { trySend } from './services/Mailer';
 import { emailEnabled } from './services/runtime';
 import { formatDate, formatTime, nowIso } from './time';
@@ -27,6 +28,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export interface UserOptions {
   enotifusertalkpages: boolean;
   enotifwatchlistpages: boolean;
+  /** Skin name; unset means the site default. */
+  skin?: string;
 }
 
 const DEFAULT_OPTIONS: UserOptions = { enotifusertalkpages: true, enotifwatchlistpages: false };
@@ -365,8 +368,16 @@ export const preferences = (ctx: Ctx): WikiEffect<View | Response> =>
     if (ctx.isPost) {
       if (!ctx.tokenOk()) errors.push('Your session expired. Please try again.');
       else {
-        options = { enotifusertalkpages: ctx.param('enotifusertalkpages') === '1', enotifwatchlistpages: ctx.param('enotifwatchlistpages') === '1' };
+        const skin = ctx.param('skin');
+        options = {
+          ...options,
+          // Without email the checkboxes aren't shown, so keep what was stored.
+          ...(emailEnabled() ? { enotifusertalkpages: ctx.param('enotifusertalkpages') === '1', enotifwatchlistpages: ctx.param('enotifwatchlistpages') === '1' } : {}),
+          skin: isSkin(skin) ? skin : undefined,
+        };
         yield* db.run('UPDATE user SET user_options = ?, user_touched = ? WHERE user_id = ?', JSON.stringify(options), nowIso(), user.user_id);
+        // Show this response in the newly chosen skin.
+        ctx.user.skin = options.skin;
         success = 'Your preferences have been saved.';
       }
     }
@@ -380,17 +391,21 @@ export const preferences = (ctx: Ctx): WikiEffect<View | Response> =>
       `<tr><th>Registration time</th><td>${escapeHtml(formatTime(user.user_registration))}</td></tr>` +
       `<tr><th>Password</th><td>${link(specialPage('ChangePassword'), 'Change password')}</td></tr>` +
       `<tr><th>Email address</th><td>${email} ${link(specialPage('ChangeEmail'), user.user_email ? 'Change or remove email address' : 'Set an email address')}</td></tr></table>`;
-    const fields: FormField[] = emailEnabled()
-      ? [
-          { type: 'checkbox', name: 'enotifusertalkpages', label: 'Email me when my user talk page is changed', checked: options.enotifusertalkpages },
-          { type: 'checkbox', name: 'enotifwatchlistpages', label: 'Email me when a page on my watchlist is changed', checked: options.enotifwatchlistpages },
-        ]
-      : [{ type: 'html', name: 'noemail', html: '<p>Email notifications are not enabled on this wiki.</p>' }];
+    const skinOptions: [string, string][] = [['', `Site default (${SKIN_LABELS[config.defaultSkin]})`], ...config.skins.map((s): [string, string] => [s, SKIN_LABELS[s]])];
+    const fields: FormField[] = [
+      { type: 'select', name: 'skin', label: 'Skin', options: skinOptions, value: isSkin(options.skin) ? options.skin : '' },
+      ...(emailEnabled()
+        ? ([
+            { type: 'checkbox', name: 'enotifusertalkpages', label: 'Email me when my user talk page is changed', checked: options.enotifusertalkpages },
+            { type: 'checkbox', name: 'enotifwatchlistpages', label: 'Email me when a page on my watchlist is changed', checked: options.enotifwatchlistpages },
+          ] satisfies FormField[])
+        : [{ type: 'html', name: 'noemail', html: '<p>Email notifications are not enabled on this wiki.</p>' } satisfies FormField]),
+    ];
     return page('Preferences', 'Preferences', {
       errors,
       success,
       intro: info + (user.user_email && !user.user_email_authenticated && emailEnabled() ? '<p>Notifications are only sent to a confirmed address.</p>' : ''),
-      form: emailEnabled() ? { method: 'post', action: specialPage('Preferences').url(), submit: 'Save', legend: 'Email notifications', fields } : null,
+      form: { method: 'post', action: specialPage('Preferences').url(), submit: 'Save', legend: emailEnabled() ? 'Appearance and email' : 'Appearance', fields },
     });
   });
 

@@ -22,6 +22,8 @@ export interface WikiUser {
   editCount: number;
   registration: string | null;
   ip: string;
+  /** The skin chosen in Special:Preferences, if any. */
+  skin?: string;
 }
 
 export function rightsFor(groups: string[]): Set<Right> {
@@ -56,8 +58,19 @@ export function loadUser(row: UserRow, ip: string) {
       editCount: row.user_editcount,
       registration: row.user_registration,
       ip,
+      skin: skinPreference(row.user_options),
     };
   });
+}
+
+/** The skin stored in user_options (JSON; see UserOptions in email.ts). */
+function skinPreference(options: string): string | undefined {
+  try {
+    const skin = JSON.parse(options || '{}').skin;
+    return typeof skin === 'string' ? skin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function can(user: WikiUser, right: Right): boolean {

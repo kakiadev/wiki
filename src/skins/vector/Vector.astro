@@ -1,0 +1,143 @@
+---
+/**
+ * Vector: a lightweight take on MediaWiki's Vector layout.
+ */
+import './vector.css';
+import type { Ctx } from '../../wiki/context';
+import type { View } from '../../wiki/views';
+import { formatDate } from '../../wiki/time';
+import type { Chrome } from '../chrome';
+import ViewBody from '../../components/ViewBody.astro';
+import Head from '../Head.astro';
+
+interface Props {
+  view: View;
+  ctx: Ctx;
+  chrome: Chrome;
+}
+const { view, ctx, chrome: c } = Astro.props;
+const title = view.title;
+---
+<!doctype html>
+<html lang="en" dir="ltr">
+  <Head view={view} chrome={c} />
+  <body class:list={['skin-vector', `action-${view.action}`, title && `ns-${title.ns}`]}>
+    <a class="skip-link" href="#content">Jump to content</a>
+    <div class="page">
+      <header class="header">
+        <details class="main-menu">
+          <summary aria-label="Main menu"><span class="hamburger" aria-hidden="true"></span></summary>
+          <nav aria-label="Navigation">
+            <ul>{c.navigation.map((s) => <li><a href={s.href}>{s.label}</a></li>)}</ul>
+          </nav>
+        </details>
+        <a class="logo" href={c.mainPageHref} title="Visit the main page">
+          <img src="/favicon.svg" alt="" width="40" height="40" />
+          <span class="wordmark">{c.siteName}</span>
+        </a>
+        <form class="search cdx-search-input cdx-search-input--has-end-button" action={c.searchHref} method="get" role="search">
+          <div class="cdx-search-input__input-wrapper">
+            <div class="cdx-text-input cdx-text-input--has-start-icon">
+              <input class="cdx-text-input__input" type="search" name="search" placeholder={`Search ${c.siteName}`} aria-label={`Search ${c.siteName}`} accesskey="f" />
+              <span class="cdx-text-input__icon cdx-text-input__start-icon"></span>
+            </div>
+          </div>
+          <button type="submit" class="cdx-button cdx-search-input__end-button">Search</button>
+        </form>
+        <nav class="personal" aria-label="Personal tools">
+          <ul>
+            {c.personal.map((l) => <li><a href={l.href} id={l.id} class={l.id}>{l.label}</a></li>)}
+            {c.logout && (
+              <li>
+                <form method="post" action={c.logout.href} class="logout-form">
+                  <input type="hidden" name="wpEditToken" value={c.logout.token} />
+                  <button type="submit" class="link-button">Log out</button>
+                </form>
+              </li>
+            )}
+          </ul>
+        </nav>
+      </header>
+
+      <div class="columns">
+        <aside class="sidebar" aria-label="Site navigation">
+          <nav>
+            <h3>Navigation</h3>
+            <ul>{c.navigation.map((s) => <li><a href={s.href}>{s.label}</a></li>)}</ul>
+          </nav>
+          {c.pageTools.length > 0 && (
+            <nav>
+              <h3>Tools</h3>
+              <ul>{c.pageTools.map((l) => <li id={l.id}><a href={l.href}>{l.label}</a></li>)}</ul>
+            </nav>
+          )}
+          {c.userTools.length > 0 && (
+            <nav>
+              <h3>User</h3>
+              <ul>{c.userTools.map((l) => <li><a href={l.href}>{l.label}</a></li>)}</ul>
+            </nav>
+          )}
+        </aside>
+
+        <main id="content" class="content">
+          <div class="tabs">
+            <nav class="tabs-left" aria-label="Namespaces">
+              <ul>
+                {c.namespaceTabs.map((t) => (
+                  <li id={t.id} class:list={[{ selected: t.selected, new: t.isNew }]}>
+                    <a href={t.href}>{t.label}</a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <nav class="tabs-right" aria-label="Views">
+              <ul>
+                {c.viewTabs.map((t) => (
+                  <li id={t.id} class:list={[{ selected: t.selected }]}>
+                    <a href={t.href}>{t.label}</a>
+                  </li>
+                ))}
+                {c.watch && (
+                  <li id={c.watch.watched ? 'ca-unwatch' : 'ca-watch'} class="watch-tab">
+                    <form method="post" action={c.watch.href}>
+                      <input type="hidden" name="wpEditToken" value={ctx.csrfToken} />
+                      <button type="submit" class="link-button" title={c.watch.watched ? 'Remove this page from your watchlist' : 'Add this page to your watchlist'}>
+                        {c.watch.watched ? '★' : '☆'}<span class="watch-tab__label">{c.watch.watched ? 'Unwatch' : 'Watch'}</span>
+                      </button>
+                    </form>
+                  </li>
+                )}
+              </ul>
+            </nav>
+          </div>
+
+          <div class="body">
+            {view.kind === 'article' && view.protectedLevel && (
+              <div class="indicator" title={view.protectedLevel === 'sysop' ? 'This page is fully protected' : 'This page is semi-protected'}>
+                {view.protectedLevel === 'sysop' ? '🔒' : '🔐'}
+              </div>
+            )}
+            <h1 id="firstHeading" class="firstHeading">
+              {c.headingPrefix && <span class="heading-prefix">{c.headingPrefix}</span>}
+              <span class="mw-page-title-main">{view.heading}</span>
+              {c.headingSuffix && <span class="heading-suffix">{c.headingSuffix}</span>}
+            </h1>
+            <div id="bodyContent">
+              {view.kind === 'article' && view.revision.isLatest && <div id="siteSub">From {c.siteName}</div>}
+              {view.subtitle && <div id="contentSub" set:html={view.subtitle} />}
+              <ViewBody view={view} ctx={ctx} />
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <footer class="footer">
+        {c.lastEdited && <p id="footer-info-lastmod">This page was last edited on {formatDate(c.lastEdited)}, at {c.lastEdited.slice(11, 16)} (UTC).</p>}
+        <p class="footer-links">
+          {c.footerLinks.map((l) => <><a href={l.href}>{l.label}</a>{' · '}</>)}
+          Powered by Kakia Wiki on Cloudflare Workers
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>

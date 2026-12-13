@@ -7,7 +7,7 @@
 import { Effect } from 'effect';
 import type { AstroGlobal } from 'astro';
 import { diffAction, editAction, historyAction, protectAction, purgeAction, rawAction, rollbackAction, viewAction, watchAction } from './actions';
-import { config } from './config';
+import { config, type SkinName } from './config';
 import { deleteAction, moveAction } from './pageops';
 import { makeContext, type Ctx } from './context';
 import { escapeHtml } from './html';
@@ -18,19 +18,32 @@ import { errorView, type View } from './views';
 import { runWiki } from './services/runtime';
 import type { WikiEffect } from './services/layers';
 import { isWatched } from './watchlist';
+import { loadNavTree, type NavSection } from './navtree';
+import { chooseSkin } from './skins';
 
-/**
- * Handle a page request: the result to render (or a Response), and whether the current user
- * watches the page shown (null when there's no watch star).
- */
-export function handleRequest(astro: AstroGlobal, rawTitle: string | null): Promise<{ ctx: Ctx; result: View | Response; watched: boolean | null }> {
+/** What a page request renders with. */
+export interface PageRequest {
+  ctx: Ctx;
+  result: View | Response;
+  /** Does the current user watch the page shown? null when there's no watch star. */
+  watched: boolean | null;
+  skin: SkinName;
+  /** The docs skin's page tree (empty for other skins). */
+  nav: NavSection[];
+}
+
+/** Handle a page request: the view to render (or a Response) and what the skin needs with it. */
+export function handleRequest(astro: AstroGlobal, rawTitle: string | null): Promise<PageRequest> {
   return runWiki(
     Effect.gen(function* () {
       const ctx = yield* Effect.promise(() => makeContext(astro));
       const result = yield* route(ctx, rawTitle);
       const title = result instanceof Response ? null : result.title;
       const watched = title && !title.isSpecial && title.canExist && !ctx.user.isAnon ? yield* isWatched(ctx.user.id, title) : null;
-      return { ctx, result, watched };
+      // Chosen after routing: saving Special:Preferences can change it.
+      const skin = chooseSkin(ctx.url.searchParams.get('useskin'), ctx.user.skin);
+      const nav = skin === 'docs' && !(result instanceof Response) && can(ctx.user, 'read') ? yield* loadNavTree(title) : [];
+      return { ctx, result, watched, skin, nav };
     }),
   );
 }

@@ -1,0 +1,164 @@
+---
+/**
+ * Docs: a documentation layout. Pages are nested by subpage in a tree on the left, the page's
+ * contents sit on the right, and the page actions are a toolbar instead of tabs.
+ */
+import './docs.css';
+import type { Ctx } from '../../wiki/context';
+import type { NavSection } from '../../wiki/navtree';
+import { Title } from '../../wiki/title';
+import type { View } from '../../wiki/views';
+import { formatDate } from '../../wiki/time';
+import type { Chrome, Link } from '../chrome';
+import ViewBody from '../../components/ViewBody.astro';
+import Head from '../Head.astro';
+import NavTree from './NavTree.astro';
+
+interface Props {
+  view: View;
+  ctx: Ctx;
+  chrome: Chrome;
+  nav: NavSection[];
+}
+const { view, ctx, chrome: c, nav } = Astro.props;
+const title = view.title;
+
+// Edit and View history stay in the toolbar; everything else goes in the "More" menu.
+const primaryIds = new Set(['ca-edit', 'ca-history']);
+const primary = c.viewTabs.filter((t) => t.id && primaryIds.has(t.id));
+const more: Link[] = [
+  ...c.namespaceTabs.filter((t) => !t.selected && !c.isSpecial),
+  ...c.viewTabs.filter((t) => t.id !== 'ca-view' && !(t.id && primaryIds.has(t.id))),
+];
+const toc = view.kind === 'article' ? view.headings.filter((h) => h.level <= 4) : [];
+const showToc = toc.length >= 2;
+const sectionLabel = (ns: number) => (ns === 0 ? 'Pages' : Title.make(ns, 'X').nsText || 'Pages');
+---
+<!doctype html>
+<html lang="en" dir="ltr">
+  <Head view={view} chrome={c} />
+  <body class:list={['skin-docs', `action-${view.action}`, title && `ns-${title.ns}`, { 'has-toc': showToc }]}>
+    <a class="skip-link" href="#content">Jump to content</a>
+    <input type="checkbox" id="docs-nav-toggle" class="docs-nav-toggle" aria-hidden="true" tabindex="-1" />
+    <header class="docs-top">
+      <label for="docs-nav-toggle" class="docs-top__menu" aria-label="Show pages" title="Pages"><span class="docs-burger" aria-hidden="true"></span></label>
+      <a class="docs-top__brand" href={c.mainPageHref}>
+        <img src="/favicon.svg" alt="" width="28" height="28" />
+        <span>{c.siteName}</span>
+      </a>
+      <form class="docs-search" action={c.searchHref} method="get" role="search">
+        <input type="search" name="search" placeholder="Search" aria-label={`Search ${c.siteName}`} accesskey="f" />
+      </form>
+      <nav class="docs-personal" aria-label="Personal tools">
+        {c.logout ? (
+          <details class="docs-menu docs-menu--end">
+            <summary><span class="docs-avatar" aria-hidden="true">{c.personal[0].label.slice(0, 1).toUpperCase()}</span><span class="docs-personal__name">{c.personal[0].label}</span></summary>
+            <ul>
+              {c.personal.map((l) => <li><a href={l.href} id={l.id} class={l.id}>{l.label}</a></li>)}
+              <li>
+                <form method="post" action={c.logout.href} class="logout-form">
+                  <input type="hidden" name="wpEditToken" value={c.logout.token} />
+                  <button type="submit" class="link-button">Log out</button>
+                </form>
+              </li>
+            </ul>
+          </details>
+        ) : (
+          <ul class="docs-personal__anon">{c.personal.map((l) => <li><a href={l.href} id={l.id}>{l.label}</a></li>)}</ul>
+        )}
+      </nav>
+    </header>
+
+    <div class="docs-shell">
+      <aside class="docs-nav" aria-label="Pages">
+        {nav.map((s) => (
+          <nav class="docs-tree" aria-label={sectionLabel(s.ns)}>
+            <h2>{sectionLabel(s.ns)}</h2>
+            {s.nodes.length ? <NavTree nodes={s.nodes} /> : <p class="empty">No pages yet.</p>}
+            {s.truncated && <p class="docs-tree__more"><a href={c.navigation.find((l) => /AllPages/.test(l.href))?.href ?? '#'}>All pages…</a></p>}
+          </nav>
+        ))}
+        <nav class="docs-wiki-links" aria-label="Wiki">
+          <h2>Wiki</h2>
+          <ul>{c.navigation.map((l) => <li><a href={l.href}>{l.label}</a></li>)}</ul>
+        </nav>
+      </aside>
+
+      <main id="content" class="docs-main">
+        {c.breadcrumbs.length > 0 && (
+          <nav class="docs-crumbs" aria-label="Breadcrumbs">
+            <ol>{c.breadcrumbs.map((l) => <li><a href={l.href}>{l.label}</a></li>)}</ol>
+          </nav>
+        )}
+        <div class="docs-titlebar">
+          <h1 id="firstHeading" class="firstHeading">
+            {c.headingPrefix && <span class="heading-prefix">{c.headingPrefix}</span>}
+            <span class="mw-page-title-main" title={c.shortHeading !== view.heading ? view.heading : undefined}>{c.shortHeading}</span>
+            {c.headingSuffix && <span class="heading-suffix">{c.headingSuffix}</span>}
+          </h1>
+          {(primary.length > 0 || more.length > 0 || c.watch) && (
+            <ul class="docs-actions" aria-label="Page actions">
+              {primary.map((t) => (
+                <li id={t.id} class:list={['docs-action', { 'is-selected': t.selected, 'docs-action--primary': t.id === 'ca-edit' }]}>
+                  <a href={t.href}>{t.label}</a>
+                </li>
+              ))}
+              {c.watch && (
+                <li id={c.watch.watched ? 'ca-unwatch' : 'ca-watch'} class="docs-action docs-action--icon watch-tab">
+                  <form method="post" action={c.watch.href}>
+                    <input type="hidden" name="wpEditToken" value={ctx.csrfToken} />
+                    <button type="submit" title={c.watch.watched ? 'Remove this page from your watchlist' : 'Add this page to your watchlist'}>
+                      {c.watch.watched ? '★' : '☆'}<span class="watch-tab__label">{c.watch.watched ? 'Unwatch' : 'Watch'}</span>
+                    </button>
+                  </form>
+                </li>
+              )}
+              {more.length > 0 && (
+                <li class="docs-action docs-action--icon">
+                  <details class="docs-menu docs-menu--end">
+                    <summary aria-label="More actions" title="More actions">⋯</summary>
+                    <ul>
+                      {more.map((t) => (
+                        <li id={t.id} class:list={[{ new: t.isNew }]}><a href={t.href}>{t.label}</a></li>
+                      ))}
+                      {c.pageTools.map((t) => <li id={t.id}><a href={t.href}>{t.label}</a></li>)}
+                      {c.userTools.map((t) => <li><a href={t.href}>{t.label}</a></li>)}
+                    </ul>
+                  </details>
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+        {(c.lastEdited || (view.kind === 'article' && view.protectedLevel)) && (
+          <p class="docs-meta">
+            {c.lastEdited && <>Last edited {formatDate(c.lastEdited)}</>}
+            {view.kind === 'article' && view.protectedLevel && (
+              <span class="docs-meta__protected">{view.protectedLevel === 'sysop' ? 'Protected' : 'Semi-protected'}</span>
+            )}
+          </p>
+        )}
+        <div id="bodyContent">
+          {view.subtitle && <div id="contentSub" set:html={view.subtitle} />}
+          <ViewBody view={view} ctx={ctx} />
+        </div>
+
+        <footer class="docs-footer">
+          {c.footerLinks.map((l) => <><a href={l.href}>{l.label}</a>{' · '}</>)}
+          Powered by Kakia Wiki on Cloudflare Workers
+        </footer>
+      </main>
+
+      {showToc && (
+        <aside class="docs-toc" aria-label="On this page">
+          <h2>On this page</h2>
+          <ul>
+            {toc.map((h) => (
+              <li class={`docs-toc__l${h.level}`}><a href={`#${h.anchor}`}>{h.text}</a></li>
+            ))}
+          </ul>
+        </aside>
+      )}
+    </div>
+  </body>
+</html>
