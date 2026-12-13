@@ -1,6 +1,8 @@
 ---
-import Page from '../../components/Page.astro';
-import { handleRequest } from '../../wiki/dispatch';
+// Rendered on demand, even in a site that is otherwise static.
+export const prerender = false;
+import Page from '../components/Page.astro';
+import { handleRequest } from '../wiki/dispatch';
 
 const { ctx, result, watched, skin, nav } = await handleRequest(Astro, Astro.params.title ?? '');
 if (result instanceof Response) return result;

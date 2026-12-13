@@ -1,6 +1,11 @@
 /**
  * Site configuration — the Kakia Wiki equivalent of LocalSettings.php.
+ *
+ * `defaults` are the settings a new wiki starts with. The options given to the Astro integration
+ * (`kakiaWiki({ ... })` in astro.config.mjs) are merged over them: objects are merged key by key,
+ * everything else (strings, numbers, arrays) is replaced.
  */
+import options from 'virtual:kakia-wiki/options';
 
 export type Right =
   | 'read'
@@ -29,7 +34,7 @@ export type Right =
 
 export type SkinName = 'vector' | 'docs';
 
-export const config = {
+export const defaults = {
   /** $wgSitename */
   siteName: 'Kakia Wiki',
   /** Name of the project namespace (ns 4). MediaWiki uses $wgSitename by default. */
@@ -38,6 +43,18 @@ export const config = {
   mainPage: 'Main Page',
   /** $wgCapitalLinks: uppercase the first letter of titles. */
   capitalLinks: true,
+
+  /**
+   * Where the wiki lives in the site, without a trailing slash:
+   *   articlePath – pages: /wiki/Main_Page ($wgArticlePath)
+   *   scriptPath  – index.php (edit, history, …), api.php and the logo ($wgScriptPath)
+   *   uploadPath  – uploaded files and thumbnails ($wgUploadPath)
+   */
+  articlePath: '/wiki',
+  scriptPath: '/w',
+  uploadPath: '/images',
+  /** $wgLogo: the logo and favicon URL. null serves the Kakia Wiki logo from scriptPath. */
+  logo: null as string | null,
 
   /**
    * $wgGroupPermissions. '*' is everyone (including anonymous visitors), 'user' is every
@@ -169,3 +186,36 @@ export const config = {
   /** Max page size in bytes ($wgMaxArticleSize, MediaWiki default 2 MiB). */
   maxArticleSize: 2 * 1024 * 1024,
 };
+
+export type Config = typeof defaults;
+
+/** Options for the integration: any part of the config. */
+export type Options = DeepPartial<Config>;
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Merge options over defaults: objects key by key, everything else replaced. */
+export function mergeConfig(base: Config, opts: Options): Config {
+  const unknown = Object.keys(opts).filter((k) => !(k in base));
+  if (unknown.length) {
+    throw new Error(`Kakia Wiki: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `"${k}"`).join(', ')}. See src/wiki/config.ts for the options.`);
+  }
+  const merge = (a: unknown, b: unknown): unknown => {
+    if (b === undefined) return a;
+    if (!isPlainObject(a) || !isPlainObject(b)) return b;
+    const out: Record<string, unknown> = { ...a };
+    for (const [k, v] of Object.entries(b)) out[k] = merge(a[k], v);
+    return out;
+  };
+  const merged = merge(base, opts) as Config;
+  // MediaWiki names the project namespace after the site unless told otherwise.
+  if (opts.siteName !== undefined && opts.metaNamespace === undefined) merged.metaNamespace = merged.siteName;
+  if (!merged.skins.includes(merged.defaultSkin)) {
+    throw new Error(`Kakia Wiki: defaultSkin "${merged.defaultSkin}" is not one of skins (${merged.skins.join(', ')}).`);
+  }
+  return merged;
+}
+
+export const config: Config = mergeConfig(defaults, options as Options);
+

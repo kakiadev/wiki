@@ -260,7 +260,7 @@ const serveFileEffect = (context: APIContext) =>
     let parts: string[];
     try {
       parts = context.url.pathname
-        .replace(/^\/images\//, '')
+        .slice(config.uploadPath.length + 1)
         .split('/')
         .map(decodeURIComponent);
     } catch {

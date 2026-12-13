@@ -517,9 +517,9 @@ function metaSiteinfo(api: Api, out: Json): ApiEffect<void> {
         case: config.capitalLinks ? 'first-letter' : 'case-sensitive',
         server: origin,
         servername: api.ctx.url.hostname,
-        articlepath: '/wiki/$1',
-        scriptpath: '/w',
-        script: '/w/index.php',
+        articlepath: `${config.articlePath}/$1`,
+        scriptpath: config.scriptPath,
+        script: `${config.scriptPath}/index.php`,
         wikiid: 'kakiawiki',
         timezone: 'UTC',
         timeoffset: 0,
@@ -966,7 +966,7 @@ export async function handleApi(context: APIContext): Promise<Response> {
     },
   };
 
-  const docref = `See ${ctx.url.origin}/w/api.php for API usage.`;
+  const docref = `See ${ctx.url.origin}${config.scriptPath}/api.php for API usage.`;
   const errorBody = (err: ApiError): Json => {
     headers.set('MediaWiki-API-Error', err.code);
     return { error: { code: err.code, info: err.info, ...err.extra, ...(v2 ? { docref } : { '*': docref }) } };

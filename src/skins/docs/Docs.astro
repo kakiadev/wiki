@@ -43,7 +43,7 @@ const sectionLabel = (ns: number) => (ns === 0 ? 'Pages' : Title.make(ns, 'X').n
     <header class="docs-top">
       <label for="docs-nav-toggle" class="docs-top__menu" aria-label="Show pages" title="Pages"><span class="docs-burger" aria-hidden="true"></span></label>
       <a class="docs-top__brand" href={c.mainPageHref}>
-        <img src="/favicon.svg" alt="" width="28" height="28" />
+        <img src={c.logo} alt="" width="28" height="28" />
         <span>{c.siteName}</span>
       </a>
       <form class="docs-search" action={c.searchHref} method="get" role="search">

@@ -13,7 +13,7 @@ const { view, chrome } = Astro.props;
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{chrome.docTitle}</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href={chrome.logo} />
   {view.noindex && <meta name="robots" content="noindex,nofollow" />}
   {view.kind === 'article' && view.title && <link rel="edit" title="Edit this page" href={view.title.url({ action: 'edit' })} />}
   <link rel="search" href={chrome.searchHref} />

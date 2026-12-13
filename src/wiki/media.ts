@@ -33,13 +33,13 @@ function encodeName(name: string): string {
 
 /** URL of the original file (a version: the URL never changes meaning, so it can be cached forever). */
 export function fileUrl(f: Pick<FileInfo, 'name' | 'hash'>): string {
-  return `/images/${urlHash(f.hash)}/${encodeName(f.name)}`;
+  return `${config.uploadPath}/${urlHash(f.hash)}/${encodeName(f.name)}`;
 }
 
 /** URL of the file scaled to `width` pixels (the original for vector images and when not smaller). */
 export function imageSrc(f: FileInfo, width: number): string {
   if (isVector(f.mime) || !f.width || width >= f.width) return fileUrl(f);
-  return `/images/thumb/${urlHash(f.hash)}/${width}px-${encodeName(f.name)}`;
+  return `${config.uploadPath}/thumb/${urlHash(f.hash)}/${width}px-${encodeName(f.name)}`;
 }
 
 /** srcset with 1.5× and 2× versions for high-density screens, when the original is big enough. */

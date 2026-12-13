@@ -841,7 +841,7 @@ const VARIABLES: Record<string, (p: Preprocessor) => string> = {
   SITENAME: () => config.siteName,
   SERVER: (p) => p.opts.server ?? '',
   SERVERNAME: (p) => (p.opts.server ? new URL(p.opts.server).host : ''),
-  SCRIPTPATH: () => '/w',
+  SCRIPTPATH: () => config.scriptPath,
   CURRENTVERSION: () => 'Kakia Wiki',
   CONTENTLANGUAGE: () => 'en',
   CONTENTLANG: () => 'en',

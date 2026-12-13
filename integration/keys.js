@@ -1,0 +1,40 @@
+// @ts-check
+/**
+ * The top-level options the integration accepts: the keys of `defaults` in src/wiki/config.ts.
+ * tests/integration.test.ts checks that the two lists match.
+ */
+export const OPTION_KEYS = [
+  'siteName',
+  'metaNamespace',
+  'mainPage',
+  'capitalLinks',
+  'articlePath',
+  'scriptPath',
+  'uploadPath',
+  'logo',
+  'groupPermissions',
+  'assignableGroups',
+  'autoConfirmAge',
+  'autoConfirmCount',
+  'bootstrapGroups',
+  'sidebar',
+  'defaultSkin',
+  'skins',
+  'docs',
+  'interwiki',
+  'passwordIterations',
+  'minPasswordLength',
+  'sessionLifetime',
+  'loginThrottleCount',
+  'loginThrottleWindow',
+  'rateLimits',
+  'spamBlacklist',
+  'spamRegex',
+  'captcha',
+  'emailConfirmationExpiry',
+  'passwordResetExpiry',
+  'fileExtensions',
+  'maxUploadSize',
+  'thumbWidth',
+  'maxArticleSize',
+];

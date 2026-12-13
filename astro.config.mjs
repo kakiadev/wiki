@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import cloudflare from '@astrojs/cloudflare';
+import kakiaWiki from './integration/index.js';
 
 export default defineConfig({
   output: 'server',
@@ -12,4 +13,7 @@ export default defineConfig({
   // Wiki titles are case-sensitive and may contain dots, colons etc.
   trailingSlash: 'ignore',
   devToolbar: { enabled: false },
+  // The wiki, with its default settings (see src/wiki/config.ts). Other sites install the
+  // kakia-wiki package and add it the same way.
+  integrations: [kakiaWiki()],
 });
