@@ -421,6 +421,10 @@ The npm package is published by GitHub Actions (`.github/workflows/publish.yml`)
 trusted publishing, so no npm token is stored anywhere. To release, bump `version` in
 `package.json` and merge it to `main`.
 
+The package's npm page uses `README.npm.md`, which is about installing and configuring the
+integration; the workflow puts it in place of this README before publishing. Keep it in step with
+the options in `src/wiki/config.ts`.
+
 When `main` has a version that isn't on npm yet, the workflow runs the checks and tests, runs
 `npm publish --provenance`, then tags the commit `v<version>` and creates a GitHub release with
 generated notes.
