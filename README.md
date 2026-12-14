@@ -418,14 +418,12 @@ The end-to-end suite covers:
 ## Releasing
 
 The npm package is published by GitHub Actions (`.github/workflows/publish.yml`) using npm
-trusted publishing, so no npm token is stored anywhere. To release:
+trusted publishing, so no npm token is stored anywhere. To release, bump `version` in
+`package.json` and merge it to `main`.
 
-1. Bump `version` in `package.json` and merge it to `main`.
-2. Push a tag `v<version>` (for example `git tag v0.1.0 && git push origin v0.1.0`). You can
-   then write release notes for the tag on GitHub.
-
-The workflow checks that the tag matches `package.json`, runs the checks and tests, then runs
-`npm publish --provenance`.
+When `main` has a version that isn't on npm yet, the workflow runs the checks and tests, runs
+`npm publish --provenance`, then tags the commit `v<version>` and creates a GitHub release with
+generated notes.
 
 ## Layout
 
