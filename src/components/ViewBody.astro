@@ -1,0 +1,33 @@
+---
+/**
+ * The content of a view, the same in every skin (MediaWiki's "bodytext").
+ */
+import type { Ctx } from '../wiki/context';
+import type { View } from '../wiki/views';
+import Article from './views/Article.astro';
+import Missing from './views/Missing.astro';
+import Edit from './views/Edit.astro';
+import History from './views/History.astro';
+import Diff from './views/Diff.astro';
+import Protect from './views/Protect.astro';
+import ChangeList from './views/ChangeList.astro';
+import List from './views/List.astro';
+import FormPage from './views/FormPage.astro';
+import Message from './views/Message.astro';
+
+interface Props {
+  view: View;
+  ctx: Ctx;
+}
+const { view, ctx } = Astro.props;
+---
+{view.kind === 'article' && <Article view={view} />}
+{view.kind === 'missing' && <Missing view={view} />}
+{view.kind === 'edit' && <Edit view={view} ctx={ctx} />}
+{view.kind === 'history' && <History view={view} />}
+{view.kind === 'diff' && <Diff view={view} />}
+{view.kind === 'protect' && <Protect view={view} ctx={ctx} />}
+{view.kind === 'changes' && <ChangeList view={view} ctx={ctx} />}
+{view.kind === 'list' && <List view={view} ctx={ctx} />}
+{view.kind === 'form' && <FormPage view={view} ctx={ctx} />}
+{view.kind === 'message' && <Message view={view} />}

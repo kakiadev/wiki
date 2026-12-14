@@ -186,24 +186,40 @@ MediaWiki version to choose which API features to use.
 RecentChanges, Watchlist, EditWatchlist, AbuseLog, Preferences, ChangeEmail, ConfirmEmail, PasswordReset, Contributions, AllPages, Categories, WhatLinksHere, MovePage, Undelete, Upload, ListFiles, FilePath, Search, Random, ListUsers,
 UserRights, Block, Unblock, BlockList, Log, ProtectedPages, Statistics, Version, SpecialPages, MyPage, MyTalk.
 
-**Skin**
+**Skins**
 
-A Vector-style layout built on [Codex](https://doc.wikimedia.org/codex/latest/), the Wikimedia
-design system:
+Two skins render the same pages, both built on [Codex](https://doc.wikimedia.org/codex/latest/),
+the Wikimedia design system:
+
+- **Vector** (the default): MediaWiki's Vector layout, with page tabs, a sidebar and the article in
+  a card.
+- **Docs:** a documentation layout. A page tree on the left is built from subpages, so
+  `Guide/Install` sits under `Guide`. The page's contents are on the right, breadcrumbs lead back
+  to parent pages, and Edit and View history sit in a toolbar with the other actions in a menu.
+
+| | |
+|---|---|
+| ![Vector skin](docs/screenshots/skin-vector.png) | ![Docs skin](docs/screenshots/skin-docs.png) |
+| Vector | Docs |
+
+Choosing a skin works like MediaWiki: `defaultSkin` in `config.ts` sets the site default, logged-in
+users can pick their own in Special:Preferences, and `?useskin=docs` shows a page in another skin
+for that one request.
 
 - **Design tokens:** colours, type, spacing and borders all use Codex tokens
   (`@wikimedia/codex-design-tokens`). Dark mode uses Codex's dark token set.
 - **Components:** buttons, text inputs, text areas, selects, checkboxes, radios, the search box and
   messages use Codex's CSS-only components (`@wikimedia/codex`). Only their stylesheets are loaded;
   the pages still need no client-side JavaScript.
-- The styles are in `src/styles/codex.css` and `src/styles/skin.css`, and the component templates
-  in `src/components/cdx/`.
+- Each skin is a layout in `src/skins/<name>/` around the same content (`src/components/ViewBody.astro`)
+  and the same tabs, links and menus (`src/skins/chrome.ts`). Shared content styles are in
+  `src/styles/content.css`; each skin's stylesheet is scoped to its body class.
 
 ### Not implemented yet
 
 Lua modules (`{{#invoke:}}`), `<gallery>`, non-image files (PDF, audio, video), reverting a file
 to an old version, moving subpages,
-skins and interface-language preferences, and most of the MediaWiki API beyond the modules
+interface-language preferences, and most of the MediaWiki API beyond the modules
 listed above.
 
 ## Run locally
@@ -246,8 +262,8 @@ administrator.
 ## Configuration
 
 Everything that would live in `LocalSettings.php` is in `src/wiki/config.ts`: site name, project
-namespace name, group permissions, autoconfirm thresholds, sidebar, interwiki prefixes and password
-policy. Anonymous editing is off by default. Set `'*': { edit: true, createpage: true, createtalk: true }`
+namespace name, group permissions, autoconfirm thresholds, sidebar, skins (`defaultSkin`, `skins`
+and the docs skin's page tree in `docs`), interwiki prefixes and password policy. Anonymous editing is off by default. Set `'*': { edit: true, createpage: true, createtalk: true }`
 to turn it on.
 
 ### File uploads
@@ -374,8 +390,11 @@ src/wiki/user.ts          rights and edit permission checks
 src/wiki/services/        Effect services over the bindings: Database (D1), FileStore (R2), Thumbnailer
                           (Images), Mailer, Captcha (Turnstile); layers.ts wires them, runtime.ts runs them.
                           Page requests run as one effect (dispatch.ts); api.ts still calls in with runWiki
-src/components/           the skin and view components (src/components/cdx: Codex wrappers)
-src/styles/               codex.css (tokens + component CSS) and skin.css
+src/wiki/skins.ts         choosing the skin (useskin, preference, default)
+src/wiki/navtree.ts       the docs skin's page tree, from subpages
+src/skins/                the skins (vector/, docs/) and chrome.ts, the tabs and links they lay out
+src/components/           the view components (src/components/cdx: Codex wrappers)
+src/styles/               codex.css (tokens + component CSS) and content.css (shared content styles)
 ```
 
 ## License

@@ -27,6 +27,8 @@ export type Right =
   | 'upload' // upload new files
   | 'reupload'; // upload a new version of an existing file
 
+export type SkinName = 'vector' | 'docs';
+
 export const config = {
   /** $wgSitename */
   siteName: 'Kakia Wiki',
@@ -72,6 +74,23 @@ export const config = {
     ['All pages', 'Special:AllPages'],
     ['Special pages', 'Special:SpecialPages'],
   ] as [string, string][],
+
+  /**
+   * $wgDefaultSkin: the layout for visitors and for accounts that haven't chosen one.
+   *   vector – MediaWiki's Vector look: tabs, a left sidebar and the article in a card
+   *   docs   – a documentation layout: a page tree built from subpages, contents on the right
+   * Logged-in users can pick another in Special:Preferences, and ?useskin=docs shows a page in
+   * another skin for that one request.
+   */
+  defaultSkin: 'vector' as SkinName,
+  /** The skins users may choose (MediaWiki's $wgSkipSkins, inverted). */
+  skins: ['vector', 'docs'] as SkinName[],
+  /**
+   * The docs skin's page tree. Pages in these namespaces are nested by subpage ("Guide/Install"
+   * goes under "Guide"); redirects are left out. A wiki with more than navLimit pages shows the
+   * first navLimit by title.
+   */
+  docs: { navNamespaces: [0] as number[], navLimit: 1000 },
 
   /** Interwiki prefixes: [[wikipedia:Foo]] → https://en.wikipedia.org/wiki/Foo */
   interwiki: {

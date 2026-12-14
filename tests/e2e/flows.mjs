@@ -35,6 +35,12 @@ const a = await ctxA.newPage();
 const b = await ctxB.newPage();
 const anon = await ctxAnon.newPage();
 
+/** Click a link that some skins keep in a dropdown menu (<details>): open the menu first. */
+async function clickMenuItem(page, selector) {
+  await page.locator(selector).evaluate((el) => el.closest('details')?.setAttribute('open', ''));
+  await page.click(selector);
+}
+
 async function signup(page, name) {
   await page.goto(`${BASE}/wiki/Special:CreateAccount`);
   await page.fill('input[name=wpName]', name);
@@ -474,7 +480,7 @@ await step('move, delete and undelete pages', async () => {
   await anon.goto(`${BASE}/wiki/Special:MovePage/${encodeURIComponent(src)}`);
   assert.match(await anon.textContent('#bodyContent'), /log in to move pages/);
   await a.goto(url(src));
-  await a.click('#ca-move a');
+  await clickMenuItem(a, '#ca-move a');
   await a.waitForLoadState();
   assert.match(await a.textContent('#firstHeading'), new RegExp(`Move ${src}`));
 
@@ -512,7 +518,7 @@ await step('move, delete and undelete pages', async () => {
   // Delete: automatic reason, then the page is gone and links to it are red again.
   await b.goto(url(blocker, '&action=edit'));
   await a.goto(url(blocker));
-  await a.click('#ca-delete a');
+  await clickMenuItem(a, '#ca-delete a');
   await a.waitForLoadState();
   assert.match(await a.inputValue('input[name=wpReason]'), /content was: "Second revision"/);
   await a.click('button.cdx-button--weight-primary');
@@ -1149,8 +1155,37 @@ await step('login throttle and wrong password', async () => {
   assert.match(await anon.textContent('.cdx-message--error'), /too many recent login attempts/);
 });
 
+await step('skins: useskin, the Preferences choice and the docs page tree', async () => {
+  const skinOf = async (page) => (await page.getAttribute('body', 'class')).match(/skin-(\w+)/)[1];
+  const parent = `Skin guide ${run}`;
+  await edit(a, parent, 'Parent page.');
+  await edit(a, `${parent}/Install`, 'Child page.\n\n== One ==\nx\n\n== Two ==\ny');
+  await anon.goto(`${BASE}/wiki/${encodeURIComponent(parent)}/Install?useskin=docs`);
+  assert.equal(await skinOf(anon), 'docs');
+  assert.equal(await anon.textContent('.docs-tree .is-current'), 'Install');
+  assert.equal(await anon.locator('.docs-crumbs a').last().textContent(), parent);
+  assert.deepEqual(await anon.locator('.docs-toc a').allTextContents(), ['One', 'Two']);
+  await anon.goto(`${BASE}/wiki/${encodeURIComponent(parent)}?useskin=nonsense`);
+  assert.equal(await skinOf(anon), 'vector', 'unknown skins fall back to the default');
+
+  await a.goto(`${BASE}/wiki/Special:Preferences`);
+  await a.selectOption('select[name=skin]', 'docs');
+  await a.click('button.cdx-button--weight-primary');
+  await a.waitForLoadState();
+  assert.equal(await skinOf(a), 'docs', 'the saved preference applies straight away');
+  await a.goto(`${BASE}/wiki/${encodeURIComponent(parent)}`);
+  assert.equal(await skinOf(a), 'docs');
+  await a.goto(`${BASE}/wiki/${encodeURIComponent(parent)}?useskin=vector`);
+  assert.equal(await skinOf(a), 'vector', 'useskin overrides the preference');
+  await a.goto(`${BASE}/wiki/Special:Preferences`);
+  await a.selectOption('select[name=skin]', '');
+  await a.click('button.cdx-button--weight-primary');
+  await a.waitForLoadState();
+  assert.equal(await skinOf(a), 'vector');
+});
+
 await step('logout and log back in', async () => {
-  await a.click('.logout-form button');
+  await clickMenuItem(a, '.logout-form button');
   await a.waitForLoadState();
   assert.equal(await a.locator('.pt-userpage').count(), 0);
   await a.goto(`${BASE}/wiki/Special:UserLogin?returnto=${encodeURIComponent(page1)}`);

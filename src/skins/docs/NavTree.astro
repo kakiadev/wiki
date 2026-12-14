@@ -1,0 +1,30 @@
+---
+/** One level of the docs page tree; branches are <details>, open along the current page's path. */
+import type { NavNode } from '../../wiki/navtree';
+
+interface Props {
+  nodes: NavNode[];
+}
+const { nodes } = Astro.props;
+---
+<ul>
+  {nodes.map((n) => {
+    const link = (
+      <a href={n.href} class:list={['docs-tree__link', { 'is-current': n.current, new: !n.exists }]} aria-current={n.current ? 'page' : undefined}>
+        {n.label}
+      </a>
+    );
+    return (
+      <li>
+        {n.children.length ? (
+          <details open={n.open || n.current}>
+            <summary>{link}</summary>
+            <Astro.self nodes={n.children} />
+          </details>
+        ) : (
+          link
+        )}
+      </li>
+    );
+  })}
+</ul>
