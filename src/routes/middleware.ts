@@ -1,14 +1,19 @@
 import { defineMiddleware } from 'astro:middleware';
 import { env } from 'cloudflare:workers';
 import { Effect, Option } from 'effect';
-import { getCsrfToken, getSessionUser } from './wiki/auth';
-import { runWiki } from './wiki/services/runtime';
-import { anonymousUser, loadUser } from './wiki/user';
+import { getCsrfToken, getSessionUser } from '../wiki/auth';
+import { config } from '../wiki/config';
+import { runWiki } from '../wiki/services/runtime';
+import { anonymousUser, loadUser } from '../wiki/user';
+
+/** Is this URL one of the wiki's routes? The rest of the site is left alone. */
+const underPath = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+const isWiki = (pathname: string) =>
+  [config.articlePath, `${config.scriptPath}/index.php`, `${config.scriptPath}/api.php`, config.uploadPath].some((base) => underPath(pathname, base));
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
-  // Static assets don't need a user.
-  if (pathname.startsWith('/_astro/') || pathname === '/favicon.svg' || pathname === '/robots.txt') return next();
+  if (!isWiki(pathname)) return next();
 
   let ip = '127.0.0.1';
   try {
@@ -24,7 +29,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }),
   );
   // Uploaded files are cacheable and never take form posts: don't set the CSRF cookie on them.
-  context.locals.csrfToken = pathname.startsWith('/images/') ? '' : getCsrfToken(context.cookies, context.url.protocol === 'https:');
+  context.locals.csrfToken = underPath(pathname, config.uploadPath) ? '' : getCsrfToken(context.cookies, context.url.protocol === 'https:');
 
   let response = await next();
   try {

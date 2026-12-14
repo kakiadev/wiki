@@ -24,6 +24,8 @@ export interface Link {
 
 export interface Chrome {
   siteName: string;
+  /** Logo and favicon URL. */
+  logo: string;
   docTitle: string;
   mainPageHref: string;
   searchHref: string;
@@ -158,6 +160,7 @@ export function buildChrome(view: View, ctx: Ctx, watched: boolean | null): Chro
 
   return {
     siteName: config.siteName,
+    logo: config.logo ?? `${config.scriptPath}/logo.svg`,
     docTitle: `${docTitle} - ${config.siteName}`,
     mainPageHref: Title.newFromText(config.mainPage)!.url(),
     searchHref: specialPage('Search').url(),

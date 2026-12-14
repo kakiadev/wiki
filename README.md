@@ -10,13 +10,13 @@ MediaWiki in TypeScript. That covers wikitext, URLs, page history, diffs, accoun
 and the schema follows MediaWiki's naming (`page`, `revision`, `actor`, `user_groups`,
 `page_restrictions`, `logging`, …), so the wiki behaves the way MediaWiki users expect.
 
-![An article in Kakia Wiki, with infobox, table and the MediaWiki-style layout](docs/screenshots/article.png)
+![An article in Kakia Wiki, with infobox, table and the MediaWiki-style layout](https://raw.githubusercontent.com/kakiadev/wiki/main/docs/screenshots/article.png)
 
 | | |
 |---|---|
-| ![Source editor](docs/screenshots/editor.png) | ![Revision diff](docs/screenshots/diff.png) |
+| ![Source editor](https://raw.githubusercontent.com/kakiadev/wiki/main/docs/screenshots/editor.png) | ![Revision diff](https://raw.githubusercontent.com/kakiadev/wiki/main/docs/screenshots/diff.png) |
 | Editing wikitext | Comparing two revisions |
-| ![Page history](docs/screenshots/history.png) | ![Recent changes](docs/screenshots/recent-changes.png) |
+| ![Page history](https://raw.githubusercontent.com/kakiadev/wiki/main/docs/screenshots/history.png) | ![Recent changes](https://raw.githubusercontent.com/kakiadev/wiki/main/docs/screenshots/recent-changes.png) |
 | Page history | Recent changes |
 
 ## Features
@@ -199,7 +199,7 @@ the Wikimedia design system:
 
 | | |
 |---|---|
-| ![Vector skin](docs/screenshots/skin-vector.png) | ![Docs skin](docs/screenshots/skin-docs.png) |
+| ![Vector skin](https://raw.githubusercontent.com/kakiadev/wiki/main/docs/screenshots/skin-vector.png) | ![Docs skin](https://raw.githubusercontent.com/kakiadev/wiki/main/docs/screenshots/skin-docs.png) |
 | Vector | Docs |
 
 Choosing a skin works like MediaWiki: `defaultSkin` in `config.ts` sets the site default, logged-in
@@ -232,6 +232,59 @@ npm run dev                # http://localhost:4321
 
 Create an account. The first one becomes the administrator.
 
+## Add it to an Astro site
+
+Kakia Wiki is also an [Astro integration](https://docs.astro.build/en/guides/integrations-guide/):
+add a wiki to an existing site, at any path, and configure it in `astro.config.mjs`. The site needs
+the Cloudflare adapter (`npx astro add cloudflare`); the rest of it can stay static.
+
+```bash
+npm install kakia-wiki
+```
+
+```js
+// astro.config.mjs
+import { defineConfig } from 'astro/config';
+import cloudflare from '@astrojs/cloudflare';
+import kakiaWiki from 'kakia-wiki';
+
+export default defineConfig({
+  adapter: cloudflare(),
+  integrations: [
+    kakiaWiki({
+      siteName: 'Acme Docs',
+      articlePath: '/docs',     // pages at /docs/Main_Page (default /wiki)
+      scriptPath: '/docs-w',    // edit, history, api.php (default /w)
+      uploadPath: '/docs-files', // uploaded files (default /images)
+      defaultSkin: 'docs',
+      groupPermissions: { '*': { edit: true, createpage: true } }, // anyone can edit
+    }),
+  ],
+});
+```
+
+Every option in `src/wiki/config.ts` can be set here. Objects are merged with the defaults key by
+key, so the example above adds anonymous editing and keeps every other permission. Strings,
+numbers and arrays replace the default. Unknown options and bad paths stop the build with an
+error that names them.
+
+Then bind a D1 database as `DB` in `wrangler.jsonc`, with the wiki's migrations:
+
+```jsonc
+"d1_databases": [
+  { "binding": "DB", "database_name": "acme-wiki", "migrations_dir": "node_modules/kakia-wiki/migrations" }
+]
+```
+
+```bash
+npx wrangler d1 migrations apply DB --local    # and --remote before deploying
+```
+
+The optional bindings work as in a standalone wiki: `FILES` (R2) for uploads, `IMAGES` for
+thumbnails, and the mail and Turnstile settings below. Run the migrations again after updating the
+package. The wiki's middleware only handles the wiki's own paths and leaves the rest of the site
+alone.
+
 ## Deploy to Cloudflare
 
 **One click:** use the **Deploy to Cloudflare** button at the top of this README. Cloudflare copies
@@ -262,8 +315,10 @@ administrator.
 ## Configuration
 
 Everything that would live in `LocalSettings.php` is in `src/wiki/config.ts`: site name, project
-namespace name, group permissions, autoconfirm thresholds, sidebar, skins (`defaultSkin`, `skins`
-and the docs skin's page tree in `docs`), interwiki prefixes and password policy. Anonymous editing is off by default. Set `'*': { edit: true, createpage: true, createtalk: true }`
+namespace name, paths, logo, group permissions, autoconfirm thresholds, sidebar, skins
+(`defaultSkin`, `skins` and the docs skin's page tree in `docs`), interwiki prefixes and password
+policy. Change the defaults there, or pass options to `kakiaWiki()` in `astro.config.mjs` (see
+[Add it to an Astro site](#add-it-to-an-astro-site)). Anonymous editing is off by default. Set `'*': { edit: true, createpage: true, createtalk: true }`
 to turn it on.
 
 ### File uploads
@@ -364,14 +419,15 @@ The end-to-end suite covers:
 
 ```
 migrations/               D1 schema (MediaWiki-style tables)
-src/wiki/config.ts        LocalSettings equivalent
+integration/              the Astro integration: injects the routes and middleware, passes the options
+src/wiki/config.ts        LocalSettings equivalent: the defaults, merged with the integration's options
+src/routes/               the routes and middleware the integration injects
 src/wiki/preprocessor.ts  templates, parameters, parser functions, subst
 src/wiki/parser.ts        wikitext → HTML
 src/wiki/renderdata.ts    what rendering reads (templates, existence, files); renderdata.live.ts reads D1
 src/wiki/cite.ts          <ref> and <references /> (Cite)
 src/wiki/media.ts         [[File:…]] options, sizes and HTML (mediainfo.ts: file type sniffing, SVG checks)
 src/wiki/files.ts         uploads, R2 storage, serving and thumbnails, file pages
-src/pages/images/         the /images/… route
 src/wiki/sanitizer.ts     HTML allowlist, CSS checks, tag balancing
 src/wiki/actions.ts       view, edit/submit, history, diff, raw, protect, rollback, purge
 src/wiki/pageops.ts       move, delete and undelete
@@ -379,7 +435,7 @@ src/wiki/watchlist.ts     watchlist storage and notifications
 src/wiki/search.ts        full-text index (FTS5), query parsing and ranked results
 src/wiki/antispam.ts      rate limits, spam blacklist, Turnstile CAPTCHA, abuse log (pure parts in spam.ts)
 src/wiki/specials.ts      special pages
-src/wiki/dispatch.ts      /wiki/… and /w/index.php routing
+src/wiki/dispatch.ts      /wiki/… and /w/index.php routing (paths from config.ts)
 src/wiki/api.ts           /w/api.php (Action API subset)
 src/wiki/db.ts            D1 queries (effects on the Database service); errors.ts: EditConflict, ConcurrentChange
 src/wiki/links.ts         link tables (LinksUpdate) and their reports

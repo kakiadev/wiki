@@ -2,6 +2,7 @@
 import type { HistoryView } from '../../wiki/views';
 import { formatComment, formatSizeDiff, userToolLinks } from '../../wiki/format';
 import { formatTime } from '../../wiki/time';
+import { config } from '../../wiki/config';
 interface Props { view: HistoryView }
 const { view } = Astro.props;
 const t = view.title!;
@@ -9,7 +10,7 @@ const t = view.title!;
 <div class="mw-history-legend">
   <p>For any version listed below, click on its date to view it. <b>(cur)</b> = difference from current version, <b>(prev)</b> = difference from preceding version, <b>m</b> = minor edit.</p>
 </div>
-<form action="/w/index.php" method="get" id="mw-history-compare">
+<form action={`${config.scriptPath}/index.php`} method="get" id="mw-history-compare">
   <input type="hidden" name="title" value={t.prefixedDbKey} />
   {view.rows.length > 1 && <p><button type="submit" class="historysubmit cdx-button">Compare selected revisions</button></p>}
   <ul id="pagehistory">

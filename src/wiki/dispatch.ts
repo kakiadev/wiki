@@ -11,6 +11,7 @@ import { config, type SkinName } from './config';
 import { deleteAction, moveAction } from './pageops';
 import { makeContext, type Ctx } from './context';
 import { escapeHtml } from './html';
+import { specialPage } from './format';
 import { isPublicSpecial, runSpecialPage } from './specials';
 import { NS, Title } from './title';
 import { can } from './user';
@@ -71,7 +72,7 @@ function route(ctx: Ctx, rawTitle: string | null): WikiEffect<View | Response> {
     if (!can(ctx.user, 'read') && !(title.isSpecial && isPublicSpecial(title))) {
       return errorView(
         'Login required',
-        `Please <a href="/wiki/Special:UserLogin?returnto=${encodeURIComponent(title.prefixedDbKey)}">log in</a> to view other pages.`,
+        `Please <a href="${escapeHtml(specialPage('UserLogin').url({ returnto: title.prefixedDbKey }))}">log in</a> to view other pages.`,
         401,
         title,
       );

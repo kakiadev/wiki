@@ -202,7 +202,7 @@ export class Title {
     return `${this.ns}:${this.dbKey}`;
   }
 
-  /** Pretty URL: /wiki/Talk:Foo_bar#Section */
+  /** Pretty URL: /wiki/Talk:Foo_bar#Section (config.articlePath) */
   url(query?: Record<string, string | number | undefined | null>): string {
     if (this.isExternal) {
       const pattern = config.interwiki[this.interwiki];
@@ -210,10 +210,10 @@ export class Title {
     }
     const frag = this.fragment ? '#' + anchorEncode(this.fragment) : '';
     const q = query ? Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '') : [];
-    if (q.length === 0) return `/wiki/${wfUrlencode(this.prefixedDbKey)}${frag}`;
+    if (q.length === 0) return `${config.articlePath}/${wfUrlencode(this.prefixedDbKey)}${frag}`;
     const params = [`title=${wfUrlencode(this.prefixedDbKey).replace(/&/g, '%26').replace(/\+/g, '%2B')}`];
     for (const [k, v] of q) params.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
-    return `/w/index.php?${params.join('&')}${frag}`;
+    return `${config.scriptPath}/index.php?${params.join('&')}${frag}`;
   }
 }
 
