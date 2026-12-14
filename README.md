@@ -415,6 +415,17 @@ The end-to-end suite covers:
   both format versions, parse, lists with continuation, errors and logout
 - login throttling, logging out and logging back in
 
+## Releasing
+
+The npm package is published by GitHub Actions (`.github/workflows/publish.yml`) using npm
+trusted publishing, so no npm token is stored anywhere. To release:
+
+1. Bump `version` in `package.json` and merge it to `main`.
+2. Publish a GitHub release tagged `v<version>` (for example `v0.1.0`).
+
+The workflow checks that the tag matches `package.json`, runs the checks and tests, then runs
+`npm publish --provenance`.
+
 ## Layout
 
 ```
