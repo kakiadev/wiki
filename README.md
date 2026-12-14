@@ -421,7 +421,8 @@ The npm package is published by GitHub Actions (`.github/workflows/publish.yml`)
 trusted publishing, so no npm token is stored anywhere. To release:
 
 1. Bump `version` in `package.json` and merge it to `main`.
-2. Publish a GitHub release tagged `v<version>` (for example `v0.1.0`).
+2. Push a tag `v<version>` (for example `git tag v0.1.0 && git push origin v0.1.0`). You can
+   then write release notes for the tag on GitHub.
 
 The workflow checks that the tag matches `package.json`, runs the checks and tests, then runs
 `npm publish --provenance`.

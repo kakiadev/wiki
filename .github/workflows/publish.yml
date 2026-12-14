@@ -1,10 +1,10 @@
 name: Publish
 
-# Publishes kakia-wiki to npm when a GitHub release is published.
+# Publishes kakia-wiki to npm when a version tag (v1.2.3) is pushed.
 # Uses npm trusted publishing (OIDC): no npm token is stored in the repo.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
         run: |
           version="$(node -p "require('./package.json').version")"
           if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "Release tag $GITHUB_REF_NAME does not match package.json version $version" >&2
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
             exit 1
           fi
       - run: npm ci
