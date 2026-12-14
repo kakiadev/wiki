@@ -32,4 +32,9 @@ jobs:
       - run: npx astro check
       - run: npm test
       - run: npx astro build
+      # Trusted publishing (OIDC) is used when it is set up on npmjs.com.
+      # NPM_TOKEN is only needed for the very first publish, before the
+      # package exists; delete the secret once trusted publishing is set up.
       - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
