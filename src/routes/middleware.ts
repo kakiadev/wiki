@@ -48,9 +48,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (import.meta.env.PROD && !headers.has('Content-Security-Policy')) {
     // Cloudflare Turnstile (CAPTCHA) loads a script and an iframe from challenges.cloudflare.com.
     const turnstile = env.TURNSTILE_SITE_KEY ? ' https://challenges.cloudflare.com' : '';
+    // Cloudflare Web Analytics, when turned on for the zone, injects its beacon script from
+    // static.cloudflareinsights.com, which reports to cloudflareinsights.com.
+    const analyticsScript = ' https://static.cloudflareinsights.com';
+    const analyticsConnect = ' https://cloudflareinsights.com';
     headers.set(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self'${turnstile}; frame-src 'self'${turnstile}; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`,
+      `default-src 'self'; script-src 'self'${turnstile}${analyticsScript}; connect-src 'self'${analyticsConnect}; frame-src 'self'${turnstile}; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`,
     );
   }
   return response;
