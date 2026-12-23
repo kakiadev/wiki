@@ -467,6 +467,12 @@ src/components/           the view components (src/components/cdx: Codex wrapper
 src/styles/               codex.css (tokens + component CSS) and content.css (shared content styles)
 ```
 
+## Contributing
+
+**We only accept LLM-generated changes.** We do not accept human-written code, including tests.
+See the [contribution guide](CONTRIBUTING.md) for the required authorship declaration and PR
+checklist.
+
 ## License
 
 GPL-2.0-or-later, the same license as MediaWiki. Parts of the parser are ports of algorithms
